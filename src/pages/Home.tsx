@@ -10,9 +10,9 @@ import { ModelSelector } from "../components/ModelSelector";
 
 function Thinking() {
   return (
-    // Same box as the avatar beside it (28px tall, 2px down) so the dots sit on
-    // its center line — the row aligns children to the top, not the middle.
-    <div className="flex gap-1.5 items-center h-7 mt-0.5" aria-label="Thinking">
+    // One line of reply text tall (15px at leading-relaxed), so the reply's card
+    // keeps its height when the first words replace the dots.
+    <div className="flex gap-1.5 items-center h-6" aria-label="Thinking">
       {[0, 1, 2].map((i) => (
         <span
           key={i}
@@ -370,7 +370,14 @@ function Bubble({ turn, streaming }: { turn: Turn; streaming: boolean }) {
               </div>
             </>
           ) : (
-            <>
+            // The reply gets a card of its own, as the user's message has its
+            // bubble: a lighter shade than the page, so it reads as a unit, with
+            // Bob's traces a tint darker inside it. self-start sizes it to what
+            // it holds — stretched, it took the width of the model line below.
+            <div
+              className="self-start max-w-full rounded-2xl px-3.5 py-2.5 flex flex-col gap-2"
+              style={{ background: "var(--card)", border: "0.5px solid var(--border)" }}
+            >
               {interleave(turn.text, facts).map((p) =>
                 p.kind === "fact" ? (
                   <BobTrace key={p.key} fact={p.fact} actions={actionsFor(p.fact)} />
@@ -381,7 +388,7 @@ function Bubble({ turn, streaming }: { turn: Turn; streaming: boolean }) {
                 ),
               )}
               {waiting && <Thinking />}
-            </>
+            </div>
           )}
           {!turn.error && <UsageLine turn={turn} live={streaming} />}
           {turn.note && (
