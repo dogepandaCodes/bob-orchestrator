@@ -24,7 +24,8 @@ import { bobAvailable, bobKeySet, bobVersion } from "./bob.mjs";
 import { installRoles, rolesStatus } from "./roles.mjs";
 import { applyChange, discardChange, listChanges } from "./changes.mjs";
 import { applySecurity } from "./redact.mjs";
-import { LEVELS, securityLevel, setSecurityLevel } from "./settings.mjs";
+import { LEVELS, rolesUseSkills, securityLevel, setRolesUseSkills, setSecurityLevel } from "./settings.mjs";
+import { createSkill, listSkills, readSkillContent, setSkillAuto, updateSkill } from "./skills.mjs";
 
 // Clients lag the spec. Pinning the newest revision and offering it to a client
 // that has never heard of it gets the connection refused outright, which is how
@@ -128,6 +129,8 @@ const changeSummary = (c) => ({
 
 const changes = () => listChanges(repoRoot()).map(changeSummary);
 
+const skills = () => ({ repo: repoRoot(), rolesUseSkills: rolesUseSkills(), skills: listSkills(repoRoot()) });
+
 async function status() {
   // Only the web app asks for status, so only its copy keeps a dialog ready —
   // Claude Code's copy never starts one.
@@ -197,6 +200,33 @@ async function handle(msg) {
 
       case "orchestrator/changes":
         return ok(id, { changes: changes() });
+
+      // Bob's own skills for the current repo; edits go to the skill files.
+      case "orchestrator/skills":
+        return ok(id, skills());
+
+      case "orchestrator/readSkill":
+        return ok(id, readSkillContent(repoRoot(), String(params?.path ?? "")));
+
+      case "orchestrator/setSkillAuto":
+        setSkillAuto(repoRoot(), String(params?.path ?? ""), Boolean(params?.auto));
+        log(`skill ${params.path} ${params.auto ? "may" : "may not"} be used by Bob on its own`);
+        return ok(id, skills());
+
+      case "orchestrator/createSkill": {
+        const path = createSkill(repoRoot(), params ?? {});
+        log(`skill created at ${path}`);
+        return ok(id, skills());
+      }
+
+      case "orchestrator/updateSkill":
+        updateSkill(repoRoot(), String(params?.path ?? ""), params ?? {});
+        log(`skill ${params.path} updated`);
+        return ok(id, skills());
+
+      case "orchestrator/setRolesUseSkills":
+        log(`roles ${setRolesUseSkills(params?.enabled) ? "may" : "may not"} use skills`);
+        return ok(id, skills());
 
       // Which repo every tool works in. The page's picker drives these; a
       // client that never calls them keeps the repo it started with.

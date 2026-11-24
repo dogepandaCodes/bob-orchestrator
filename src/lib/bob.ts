@@ -23,6 +23,39 @@ export interface BobChange {
   worktree: string;
 }
 
+/** A skill Bob sees for the current repo — mcp/skills.mjs. */
+export interface BobSkill {
+  name: string;
+  description: string;
+  /** repo = this repo's .bob/.agents/.claude skills; plugin = came with a Bob plugin. */
+  scope: "repo" | "global" | "plugin";
+  path: string;
+  display: string;
+  /** Bob may use it on its own — its `metadata.disable-model-invocation` is off. */
+  auto: boolean;
+  /** It can be run as a /command. */
+  command: boolean;
+  /** Bob silently skips a skill whose folder name breaks its rule. */
+  valid: boolean;
+  editable: boolean;
+  /** Set when this skill hides another of the same name in that scope. */
+  overrides?: "repo" | "global" | "plugin";
+}
+
+export interface BobSkills {
+  repo: string;
+  /** Whether the orchestrator's roles may use skills at all. */
+  rolesUseSkills: boolean;
+  skills: BobSkill[];
+}
+
+export interface SkillInput {
+  scope?: "repo" | "global";
+  name?: string;
+  description: string;
+  body: string;
+}
+
 /** A folder Bob can work in — mcp/workspace.mjs. */
 export interface BobRepo {
   path: string;
@@ -213,6 +246,40 @@ export function groundingPrompt(
     );
   }
   return parts.length ? parts.join("\n\n") : undefined;
+}
+
+/**
+ * Bob's skills for the current repo, re-read whenever the repo changes —
+ * a repo brings its own skills, and they override global ones of the same name.
+ */
+export function useSkills(repo?: string) {
+  const [data, setData] = useState<BobSkills | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    try {
+      setData(await fetch(`${API}/skills`).then((r) => parse<BobSkills>(r)));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (repo) void reload();
+  }, [repo, reload]);
+
+  const act = useCallback(async (route: string, body: unknown) => setData(await post<BobSkills>(route, body)), []);
+  const setAuto = useCallback((path: string, auto: boolean) => act("/skills/auto", { path, auto }), [act]);
+  const setRolesUseSkills = useCallback((enabled: boolean) => act("/skills/roles", { enabled }), [act]);
+  const create = useCallback((input: SkillInput) => act("/skills/create", input), [act]);
+  const update = useCallback((path: string, input: SkillInput) => act("/skills/update", { path, ...input }), [act]);
+  const read = useCallback(
+    (path: string) => post<{ name: string; description: string; body: string }>("/skills/read", { path }),
+    [],
+  );
+
+  return { data, error, reload, setAuto, setRolesUseSkills, create, update, read };
 }
 
 export function useBob() {

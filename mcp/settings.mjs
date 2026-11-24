@@ -32,14 +32,30 @@ export function securityLevel() {
   return LEVELS.includes(env) ? env : "restricted";
 }
 
+// Write-then-rename, so the other copy never reads half a file — a torn read
+// would fall back to the env default, which may be less strict.
+function update(patch) {
+  const tmp = `${FILE}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ ...readFile(), ...patch }, null, 2)}\n`);
+  renameSync(tmp, FILE);
+}
+
 export function setSecurityLevel(level) {
   if (!LEVELS.includes(level)) {
     throw Object.assign(new Error(`security must be one of ${LEVELS.join(", ")}`), { code: -32602 });
   }
-  // Write-then-rename, so the other copy never reads half a file — a torn read
-  // would fall back to the env default, which may be less strict.
-  const tmp = `${FILE}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ ...readFile(), security: level }, null, 2)}\n`);
-  renameSync(tmp, FILE);
+  update({ security: level });
   return level;
+}
+
+/**
+ * Whether the orchestrator's Bob roles may use skills. Off unless turned on:
+ * every skill Bob would use on its own becomes available to every role, and
+ * Bob has no way to offer a role only some of them.
+ */
+export const rolesUseSkills = () => readFile().rolesUseSkills === true;
+
+export function setRolesUseSkills(enabled) {
+  update({ rolesUseSkills: Boolean(enabled) });
+  return rolesUseSkills();
 }

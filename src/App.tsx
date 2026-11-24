@@ -22,6 +22,7 @@ import { type Credential } from "./lib/providers";
 import { loadKeys, saveKeys, type KeyMap } from "./lib/keys";
 import { useChat, useModels } from "./lib/useChat";
 import { useBob } from "./lib/bob";
+import { makeDrafter } from "./lib/skillDraft";
 
 const PROGRESS_THRESHOLD = 400;
 const MIN_HOLD = 250;
@@ -89,6 +90,17 @@ export default function App() {
    * its nearest accepted level). Undefined only for models that take no
    * effort setting at all — then nothing is sent.
    */
+  // Skills are drafted by the model the chat has selected, so the user knows
+  // who wrote one — and pays for it where they already pay for the chat.
+  const skillDrafter = useMemo(() => {
+    if (!active) return null;
+    const cred = keys[active];
+    const model = resolveModel(active);
+    if (!cred?.key || !model) return null;
+    const label = modelsFor(active).find((m) => m.id === model)?.label ?? model;
+    return makeDrafter(active, cred, model, label);
+  }, [active, keys, resolveModel, modelsFor]);
+
   const resolveEffort = (id: ProviderId): Effort | undefined => {
     const levels = effortLevels(id, resolveModel(id));
     if (!levels) return undefined;
@@ -269,7 +281,6 @@ export default function App() {
             <Bob
               active={theme}
               dark={dark || darkDisabled}
-              providers={connected}
               status={bob.status}
               error={bob.error}
               checking={bob.checking}
@@ -278,6 +289,7 @@ export default function App() {
               onDecideChange={bob.decideChange}
               onChooseRepo={bob.chooseRepo}
               onSelectRepo={bob.selectRepo}
+              skillDrafter={skillDrafter}
             />
           )}
         </div>

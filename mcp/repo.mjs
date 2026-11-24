@@ -5,6 +5,7 @@ import { bobAvailable, runBob } from "./bob.mjs";
 import { ROLES, checkEvidence, installRoles, parseReport, renderReport } from "./roles.mjs";
 import { commitRound, createChange, diffChange, discardChange, openChange, repoTop, updateChange } from "./changes.mjs";
 import { repoRoot } from "./workspace.mjs";
+import { rolesUseSkills } from "./settings.mjs";
 
 const SKIP_DIRS = new Set([
   "node_modules", ".git", "dist", "build", ".next", ".cache", ".vite", "coverage", ".figma",
@@ -280,7 +281,17 @@ async function runRole(role, { prompt, workspace, resume, signal }) {
   if (!bobAvailable()) throw new Error("Bob Shell isn't installed on this machine. The endpoint tools still work.");
   installRoles();
   const spec = ROLES[role];
-  const res = await runBob({ prompt, mode: spec.mode, workspace, edit: spec.edit, resume, maxTurns: spec.maxTurns, timeout: spec.timeout, signal });
+  const res = await runBob({
+    prompt,
+    mode: spec.mode,
+    workspace,
+    edit: spec.edit,
+    skills: rolesUseSkills(),
+    resume,
+    maxTurns: spec.maxTurns,
+    timeout: spec.timeout,
+    signal,
+  });
   return { ...res, report: parseReport(res.text) };
 }
 

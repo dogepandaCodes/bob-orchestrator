@@ -1,51 +1,88 @@
-import { useState } from "react";
-import { PROVIDERS, type ProviderId } from "../lib/themes";
-import { ProviderBadge } from "./Logos";
+import { useEffect, useRef, useState } from "react";
+import type { SkillInput } from "../lib/bob";
+import type { SkillDrafter } from "../lib/skillDraft";
 
-type Mode = "edit" | "prompt";
+// Bob's rule for a skill's folder name; anything else is skipped, silently.
+const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-// Lightweight stand-in for a real generation call: derives a description from
-// the user's prompt so the demo shows an AI-authored skill.
-function draftFromPrompt(prompt: string): string {
-  const p = prompt.trim().replace(/\.$/, "");
-  if (!p) return "";
-  return `Bob will ${p[0].toLowerCase()}${p.slice(1)}, returning grounded results from your repo.`;
-}
+/** Turns what was typed into the form Bob accepts, as it is typed. */
+const slug = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-{2,}/g, "-").slice(0, 64);
 
+/**
+ * Creates or edits a real Bob skill: a SKILL.md whose description decides when
+ * Bob uses it and whose body is what Bob follows.
+ */
 export function AddSkillModal({
-  providers = [],
+  repoName,
+  drafter = null,
+  taken = [],
   initial,
   onClose,
-  onAdd,
+  onSave,
 }: {
-  providers?: ProviderId[];
-  initial?: { name: string; desc: string; instructions?: string };
+  /** The current repo, for the "This repo" choice. */
+  repoName: string;
+  /** The chat's selected model; drafting is offered only when there is one. */
+  drafter?: SkillDrafter | null;
+  /** Names already in use, so a draft doesn't pick one of them. */
+  taken?: string[];
+  /** Present when editing; the name and scope of an existing skill are fixed. */
+  initial?: { name: string; description: string; body: string; scope: string };
   onClose: () => void;
-  onAdd: (name: string, desc: string, instructions: string) => void;
+  onSave: (input: SkillInput) => Promise<void>;
 }) {
   const editing = !!initial;
-  const [mode, setMode] = useState<Mode>("edit");
   const [name, setName] = useState(initial?.name ?? "");
-  const [desc, setDesc] = useState(initial?.desc ?? "");
-  const [instructions, setInstructions] = useState(initial?.instructions ?? "");
-  const [prompt, setPrompt] = useState("");
-  const [provider, setProvider] = useState<ProviderId>(providers[0] ?? "claude");
+  const [scope, setScope] = useState<"repo" | "global">("repo");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [body, setBody] = useState(initial?.body ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<"write" | "draft">("write");
+  const [request, setRequest] = useState("");
   const [drafting, setDrafting] = useState(false);
+  const [draftedBy, setDraftedBy] = useState<string | null>(null);
+  const draftCtl = useRef<AbortController | null>(null);
 
-  const canAdd = name.trim().length > 1 && desc.trim().length > 1;
+  // Closing the form mid-draft stops the request rather than paying for it.
+  useEffect(() => () => draftCtl.current?.abort(), []);
 
-  const generate = () => {
+  const draft = async () => {
+    if (!drafter) return;
+    const ctl = new AbortController();
+    draftCtl.current = ctl;
     setDrafting(true);
-    // Simulate the round-trip to the selected provider.
-    window.setTimeout(() => {
-      setDesc(draftFromPrompt(prompt));
-      if (!name.trim()) {
-        const words = prompt.trim().split(/\s+/).slice(0, 2).join(" ");
-        setName(words ? words[0].toUpperCase() + words.slice(1) + " skill" : "New skill");
-      }
-      setDrafting(false);
-    }, 700);
+    setError(null);
+    try {
+      const d = await drafter.draft(request, { repoName, taken }, ctl.signal);
+      if (d.name) setName(d.name);
+      setDescription(d.description);
+      setBody(d.body);
+      setDraftedBy(drafter.label);
+      setMode("write");
+    } catch (e) {
+      if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+    }
+    setDrafting(false);
   };
+
+  const finalName = name.replace(/^-+|-+$/g, "");
+  const nameOk = editing || NAME.test(finalName);
+  const canSave = nameOk && description.trim().length > 0 && !saving;
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(editing ? { description, body } : { scope, name: finalName, description, body });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
+    }
+  };
+
+  const field = { background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" };
+  const label = "text-[11px] font-medium block mb-1.5";
 
   return (
     <div
@@ -54,12 +91,8 @@ export function AddSkillModal({
       onClick={onClose}
     >
       <div
-        className="ui rounded-xl p-6 w-[380px] relative"
-        style={{
-          background: "var(--card)",
-          border: "0.5px solid var(--border)",
-          animation: "fade-in 200ms ease",
-        }}
+        className="ui rounded-xl p-6 w-[460px] max-w-full relative"
+        style={{ background: "var(--card)", border: "0.5px solid var(--border)", animation: "fade-in 200ms ease" }}
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -72,141 +105,157 @@ export function AddSkillModal({
         </button>
 
         <h2 className="text-[17px] font-semibold" style={{ color: "var(--fg)" }}>
-          {editing ? "Edit Bob skill" : "Add a Bob skill"}
+          {editing ? `Edit ${initial.name}` : "Add a Bob skill"}
         </h2>
         <p className="text-[12px] mt-1 mb-4" style={{ color: "var(--muted)" }}>
           {editing
-            ? "Update the skill name, description, and instructions."
-            : "Name the skill, then write it yourself or draft it with a connected AI."}
+            ? "Bob reads the change from the next task it starts."
+            : "Bob uses a skill when its description matches what it's doing, and follows the instructions."}
         </p>
 
-        <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--muted)" }}>
-          Skill name
-        </label>
-        <input
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Dependency auditor"
-          className="w-full rounded-lg px-3 py-2 text-[13px] outline-none"
-          style={{ background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" }}
-        />
-
-        {/* Mode switch */}
         {!editing && (
-        <div className="flex gap-1 mt-4 p-1 rounded-lg" style={{ background: "var(--surface)" }}>
-          {(["edit", "prompt"] as Mode[]).map((m) => (
-            <button
-              key={m}
-              onClick={() => setMode(m)}
-              className="flex-1 rounded-md py-1.5 text-[12px] font-medium transition-colors"
-              style={{
-                background: mode === m ? "var(--card)" : "transparent",
-                color: mode === m ? "var(--fg)" : "var(--muted)",
-                border: mode === m ? "0.5px solid var(--border)" : "0.5px solid transparent",
-              }}
-            >
-              {m === "edit" ? "Edit manually" : "Draft with AI"}
-            </button>
-          ))}
-        </div>
+          <div className="flex gap-1 mb-4 p-1 rounded-lg" style={{ background: "var(--surface)" }}>
+            {(
+              [
+                ["write", "Write it"],
+                ["draft", "Draft with AI"],
+              ] as const
+            ).map(([id, text]) => (
+              <button
+                key={id}
+                onClick={() => setMode(id)}
+                aria-pressed={mode === id}
+                className="flex-1 rounded-md py-1.5 text-[12px] font-medium transition-colors"
+                style={{
+                  background: mode === id ? "var(--card)" : "transparent",
+                  color: mode === id ? "var(--fg)" : "var(--muted)",
+                  border: mode === id ? "0.5px solid var(--border)" : "0.5px solid transparent",
+                }}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
         )}
 
-        {(editing || mode === "edit") && (
+        {!editing && mode === "draft" && (
+          <div>
+            {!drafter ? (
+              <p className="text-[12.5px] rounded-lg px-3 py-2.5" style={{ background: "var(--surface)", color: "var(--muted)" }}>
+                Connect an AI on Home first. Drafts are written by the model selected in the chat.
+              </p>
+            ) : (
+              <>
+                <label className={label} style={{ color: "var(--muted)" }}>What should this skill do?</label>
+                <textarea
+                  autoFocus
+                  value={request}
+                  onChange={(e) => setRequest(e.target.value)}
+                  rows={4}
+                  placeholder="Check new API routes follow our conventions: kebab-case paths, JSON errors with a code field, and pagination via cursor."
+                  className="w-full rounded-lg px-3 py-2 text-[13px] outline-none resize-none"
+                  style={field}
+                />
+                <p className="text-[11px] mt-1" style={{ color: "var(--muted)" }}>
+                  {drafter.label}, the model selected in the chat, writes the name, trigger and steps. You review them before anything is saved.
+                </p>
+                <button
+                  onClick={() => (drafting ? draftCtl.current?.abort() : void draft())}
+                  disabled={!drafting && request.trim().length < 8}
+                  className="mt-3 w-full rounded-lg py-2 text-[12.5px] font-medium transition-opacity disabled:opacity-40"
+                  style={{ background: drafting ? "var(--surface)" : "var(--accent)", color: drafting ? "var(--fg)" : "var(--accent-fg)" }}
+                >
+                  {drafting ? "Drafting… click to stop" : `Draft with ${drafter.label}`}
+                </button>
+              </>
+            )}
+            {error && <p className="text-[12px] mt-3" style={{ color: "#e5484d" }}>{error}</p>}
+            <div className="flex gap-2 mt-5">
+              <button
+                onClick={onClose}
+                className="flex-1 rounded-lg py-2 text-[13px] font-medium transition-colors"
+                style={{ background: "var(--surface)", color: "var(--fg)" }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(editing || mode === "write") && (
+        <>
+        {draftedBy && (
+          <p className="text-[12px] rounded-lg px-3 py-2 mb-4" style={{ background: "var(--surface)", color: "var(--muted)" }}>
+            Drafted by {draftedBy}. Read it through and correct anything before adding it.
+          </p>
+        )}
+        {!editing && (
           <>
-            <label className="text-[11px] font-medium block mb-1.5 mt-4" style={{ color: "var(--muted)" }}>
-              Skill description
-            </label>
-            <textarea
-              value={desc}
-              onChange={(e) => setDesc(e.target.value)}
-              rows={2}
-              placeholder="What Bob does when this skill runs…"
-              className="w-full rounded-lg px-3 py-2 text-[13px] outline-none resize-none"
-              style={{ background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" }}
+            <label className={label} style={{ color: "var(--muted)" }}>Name</label>
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(slug(e.target.value))}
+              placeholder="api-conventions"
+              spellCheck={false}
+              className="w-full rounded-lg px-3 py-2 text-[13px] outline-none mono"
+              style={field}
             />
-            <label className="text-[11px] font-medium block mb-1.5 mt-4" style={{ color: "var(--muted)" }}>
-              Specific instructions
-            </label>
-            <textarea
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              rows={4}
-              placeholder="Step-by-step guidance for how Bob should carry out this skill — tools to call, files to read, formats to return…"
-              className="w-full rounded-lg px-3 py-2 text-[13px] outline-none resize-none mono"
-              style={{ background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" }}
-            />
+            <p className="text-[11px] mt-1" style={{ color: name && !nameOk ? "#e5484d" : "var(--muted)" }}>
+              Lowercase letters, digits and single dashes. Bob skips any other name without saying so.
+            </p>
+
+            <label className={`${label} mt-4`} style={{ color: "var(--muted)" }}>Where</label>
+            <div className="flex gap-1 p-1 rounded-lg" style={{ background: "var(--surface)" }}>
+              {(
+                [
+                  ["repo", `This repo · ${repoName}`],
+                  ["global", "All repos"],
+                ] as const
+              ).map(([id, text]) => (
+                <button
+                  key={id}
+                  onClick={() => setScope(id)}
+                  aria-pressed={scope === id}
+                  className="flex-1 min-w-0 truncate rounded-md py-1.5 px-2 text-[12px] font-medium transition-colors"
+                  style={{
+                    background: scope === id ? "var(--card)" : "transparent",
+                    color: scope === id ? "var(--fg)" : "var(--muted)",
+                    border: scope === id ? "0.5px solid var(--border)" : "0.5px solid transparent",
+                  }}
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] mt-1 mono" style={{ color: "var(--muted)" }}>
+              {scope === "repo" ? `.bob/skills/${finalName || "<name>"}/SKILL.md, which you can commit` : `~/.bob/skills/${finalName || "<name>"}/SKILL.md`}
+            </p>
           </>
         )}
 
-        {!editing && mode === "prompt" && (
-          <div className="mt-4">
-            <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--muted)" }}>
-              Provider
-            </label>
-            {providers.length === 0 ? (
-              <div className="text-[12px] rounded-lg px-3 py-2" style={{ background: "var(--surface)", color: "var(--muted)" }}>
-                Connect an AI provider first to draft skills.
-              </div>
-            ) : (
-              <div className="flex items-center gap-3 mb-3">
-                {providers.map((id) => (
-                  <button
-                    key={id}
-                    aria-label={PROVIDERS[id].name}
-                    aria-pressed={provider === id}
-                    onClick={() => setProvider(id)}
-                    className="rounded-full transition-transform"
-                    style={{
-                      transform: provider === id ? "scale(1.05)" : "scale(1)",
-                      opacity: provider === id ? 1 : 0.45,
-                      outline: provider === id ? "2px solid var(--accent)" : "none",
-                      outlineOffset: 2,
-                      borderRadius: 999,
-                      height: 32,
-                    }}
-                  >
-                    <ProviderBadge id={id} size={32} />
-                  </button>
-                ))}
-              </div>
-            )}
-            <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--muted)" }}>
-              What should this skill do?
-            </label>
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              rows={2}
-              placeholder="Scan package.json for outdated or vulnerable dependencies"
-              className="w-full rounded-lg px-3 py-2 text-[13px] outline-none resize-none"
-              style={{ background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" }}
-            />
-            <button
-              onClick={generate}
-              disabled={providers.length === 0 || prompt.trim().length < 3 || drafting}
-              className="mt-2 w-full rounded-lg py-2 text-[12.5px] font-medium transition-opacity disabled:opacity-40"
-              style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
-            >
-              {drafting ? "Drafting…" : `Draft with ${PROVIDERS[provider].name}`}
-            </button>
+        <label className={`${label} ${editing ? "" : "mt-4"}`} style={{ color: "var(--muted)" }}>When should Bob use it?</label>
+        <textarea
+          autoFocus={editing}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={2}
+          placeholder="Use when the user asks about our API conventions — naming, errors, pagination."
+          className="w-full rounded-lg px-3 py-2 text-[13px] outline-none resize-none"
+          style={field}
+        />
 
-            {desc && (
-              <>
-                <label className="text-[11px] font-medium block mb-1.5 mt-4" style={{ color: "var(--muted)" }}>
-                  Drafted description
-                </label>
-                <textarea
-                  value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
-                  rows={3}
-                  className="w-full rounded-lg px-3 py-2 text-[13px] outline-none resize-none"
-                  style={{ background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" }}
-                />
-              </>
-            )}
-          </div>
-        )}
+        <label className={`${label} mt-4`} style={{ color: "var(--muted)" }}>Instructions</label>
+        <textarea
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          rows={8}
+          placeholder={"# API conventions\n\n1. Read src/api/README.md first.\n2. …"}
+          className="w-full rounded-lg px-3 py-2 text-[12.5px] outline-none resize-y mono"
+          style={field}
+        />
+
+        {error && <p className="text-[12px] mt-3" style={{ color: "#e5484d" }}>{error}</p>}
 
         <div className="flex gap-2 mt-5">
           <button
@@ -217,14 +266,16 @@ export function AddSkillModal({
             Cancel
           </button>
           <button
-            onClick={() => onAdd(name.trim(), desc.trim(), instructions.trim())}
-            disabled={!canAdd}
+            onClick={() => void save()}
+            disabled={!canSave}
             className="flex-1 rounded-lg py-2 text-[13px] font-medium transition-opacity disabled:opacity-40"
             style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
           >
-            {editing ? "Save changes" : "Add skill"}
+            {saving ? "Saving…" : editing ? "Save changes" : "Add skill"}
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

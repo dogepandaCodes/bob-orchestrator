@@ -428,6 +428,7 @@ once rather than one user's.
 | `mcp/roles.mjs` + `mcp/roles/custom_modes.yaml` | The four roles, their install as a Bob plugin, report parsing and citation checks |
 | `mcp/changes.mjs` | The implementer's worktrees, and applying or discarding a change |
 | `mcp/workspace.mjs` | Which repo the server works in: switching, validation, recents, the native folder dialog |
+| `mcp/skills.mjs` | Bob's skills as Bob loads them: listing, the per-skill switch, create and edit |
 | `mcp/redact.mjs` | Outbound redaction and forbidden paths, per security level |
 | `mcp/settings.mjs` | The shared security level (`mcp/settings.local.json`) |
 | `.mcp.json` | Registers the server with Claude Code for this repo |
@@ -566,8 +567,16 @@ window focus — installing Bob or exporting a key happens in another window.
     `KEY=value` secrets redacted, enforced by the server
   - **Private** (strictest) — a result that needed any redaction is withheld
     whole. The AST pass is planned, and the card says so
-- **Bob skills** — marked Preview; still mock. Toggleable list with edit;
-  `Add skill` opens `AddSkillModal`
+- **Bob skills** — the skills Bob actually sees for the current repo (this
+  repo's, then global, then plugin, read-only), re-read on every repo switch.
+  Each switch is Bob's own `disable-model-invocation`, written into the
+  SKILL.md; Edit and `Add skill` (`AddSkillModal`, this repo or all repos)
+  write real files. A separate switch lets the orchestrator's roles use skills,
+  off by default. **Draft with AI** asks the model selected in the chat
+  (`src/lib/skillDraft.ts`) for a name, trigger and steps, given Bob's own
+  skill-writing rules and the names already taken; the draft fills the form
+  for review and nothing is saved until the user adds it. (The mock's version
+  never called a model — it templated the request into a sentence)
 
 ### AddSkillModal (`src/components/AddSkillModal.tsx`)
 
@@ -913,6 +922,12 @@ never adds one. A VM gets its own agent; the hosted app never SSHes anywhere
 keys, to bootstrap that agent — the VS Code Remote-SSH pattern. One repo per
 conversation: facts carry the repo they came from and replay only there.
 
+**Skills are Bob's, edited in place (2026-10-27).** The page shows what Bob
+itself loads and changes Bob's own per-skill setting, rather than keeping an
+app-side list Bob couldn't enforce. Roles may use skills only behind a switch,
+off by default, enforced by Bob's tool-group flags — Bob can't offer a role a
+subset of skills, so that switch is all or nothing.
+
 **Token savings are cost-shifting, not efficiency.** Total tokens across all
 systems likely *increase* — Bob does more work, including summarizing on the
 orchestrator's behalf. What drops is spend on the metered frontier model,
@@ -969,6 +984,11 @@ completed task.
       Remote-SSH bootstrap of a VM agent from the user's machine
 - [ ] Threads bound to a repo once threads persist — today facts carry their
       repo, but the thread itself doesn't
+- [x] **Bob skills** (2026-10-27) — real list per repo, Bob's own switch,
+      create/edit, and the roles switch verified with real Bob
+- [x] "Draft with AI" for skills, through the chat's selected model
+      (2026-10-27) — verified against a stand-in model; not yet with a real one
+- [ ] Traces don't say when a role used a skill — Bob's stats don't report it
 - [ ] Server-run checks: the implementer can't run commands, so run a
       configured build/test command in the worktree after each round and hand
       the result to the reviewer

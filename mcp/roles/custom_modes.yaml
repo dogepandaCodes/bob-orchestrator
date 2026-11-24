@@ -9,7 +9,8 @@
 #
 # Groups here are the role's ceiling. The server's --disable-tool-groups flags
 # are the hard boundary, so a repository that shadows these slugs with its own
-# .bob/custom_modes.yaml still cannot grant itself more.
+# .bob/custom_modes.yaml still cannot grant itself more. `skill` is in every
+# ceiling but disabled by those flags unless the user turns skills on for roles.
 
 customModes:
   - slug: orch-explorer
@@ -48,6 +49,7 @@ customModes:
       ```
     groups:
       - read
+      - skill
 
   - slug: orch-verifier
     name: Orchestrator - Verifier
@@ -82,6 +84,7 @@ customModes:
       ```
     groups:
       - read
+      - skill
 
   - slug: orch-implementer
     name: Orchestrator - Implementer
@@ -119,6 +122,7 @@ customModes:
       ```
     groups:
       - read
+      - skill
       - edit
 
   - slug: orch-reviewer
@@ -159,3 +163,4 @@ customModes:
       ```
     groups:
       - read
+      - skill

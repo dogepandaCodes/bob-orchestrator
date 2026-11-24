@@ -18,10 +18,11 @@ const MAX_PARALLEL = Math.max(1, Number(process.env.BOB_MAX_PARALLEL) || 3);
 // hard boundary, and hold even when a repository shadows the role's slug with a
 // mode of its own. Nothing executes, reaches other servers, switches mode (which
 // could hop back to Agent and take the pre-approval with it) or delegates.
-const NEVER = "execute,mcp,mode,subtask,subagent,workflow";
-const boundary = (edit) => [
+// Editing is the implementer's alone; skills only when the user allowed them.
+const NEVER = ["execute", "mcp", "mode", "subtask", "subagent", "workflow"];
+const boundary = (edit, skills) => [
   "--disable-tool-groups",
-  edit ? NEVER : `edit,${NEVER}`,
+  [...(edit ? [] : ["edit"]), ...(skills ? [] : ["skill"]), ...NEVER].join(","),
   "--disable-mcp",
   "--disable-subagents",
 ];
@@ -136,9 +137,10 @@ function release() {
  *   mode       the role's slug (mcp/roles/custom_modes.yaml)
  *   workspace  what Bob may read — and, with `edit`, write. Bob refuses paths
  *              outside it, `..` included (checked against Bob Shell 2.0.5)
+ *   skills     whether the run may use Bob's skills (the user's switch)
  *   resume     a previous run's task id: the same agent, with its memory
  */
-export async function runBob({ prompt, mode, workspace, edit = false, resume, maxTurns = 12, timeout = 180_000, signal }) {
+export async function runBob({ prompt, mode, workspace, edit = false, skills = false, resume, maxTurns = 12, timeout = 180_000, signal }) {
   if (signal?.aborted) throw abortError();
   const shadowed = shadowedRoles(workspace);
   if (shadowed.length) {
@@ -172,7 +174,7 @@ export async function runBob({ prompt, mode, workspace, edit = false, resume, ma
           "--mode", mode,
           "--max-turns", String(maxTurns),
           ...(resume ? ["--resume", resume] : []),
-          ...boundary(edit),
+          ...boundary(edit, skills),
         ],
         { cwd: workspace, stdio: ["pipe", "pipe", "pipe"] },
       );

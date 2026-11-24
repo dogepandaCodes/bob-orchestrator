@@ -514,6 +514,12 @@ function icaGatewayProxy(): Plugin {
  *   POST /bob-api/changes/discard  { id }         -> orchestrator/discardChange
  *   POST /bob-api/repos/choose                    -> orchestrator/chooseFolder (native dialog)
  *   POST /bob-api/repos/select     { path }       -> orchestrator/setRepo
+ *   GET  /bob-api/skills                          -> orchestrator/skills
+ *   POST /bob-api/skills/read      { path }       -> orchestrator/readSkill
+ *   POST /bob-api/skills/auto      { path, auto } -> orchestrator/setSkillAuto
+ *   POST /bob-api/skills/create    { scope, name, description, body } -> orchestrator/createSkill
+ *   POST /bob-api/skills/update    { path, description, body }        -> orchestrator/updateSkill
+ *   POST /bob-api/skills/roles     { enabled }    -> orchestrator/setRolesUseSkills
  *
  * This reads the user's repository, so it answers this machine only: a
  * loopback peer, a localhost Host header (DNS rebinding), and no page from
@@ -653,7 +659,17 @@ function bobBridge(): Plugin {
           if (req.method === 'GET' && route === '/changes') {
             return reply(200, await rpc('orchestrator/changes', undefined, ctl.signal))
           }
-          const POSTS = ['/call', '/security', '/changes/apply', '/changes/discard', '/repos/choose', '/repos/select']
+          if (req.method === 'GET' && route === '/skills') {
+            return reply(200, await rpc('orchestrator/skills', undefined, ctl.signal))
+          }
+          const SKILL_METHODS: Record<string, string> = {
+            '/skills/read': 'orchestrator/readSkill',
+            '/skills/auto': 'orchestrator/setSkillAuto',
+            '/skills/create': 'orchestrator/createSkill',
+            '/skills/update': 'orchestrator/updateSkill',
+            '/skills/roles': 'orchestrator/setRolesUseSkills',
+          }
+          const POSTS = ['/call', '/security', '/changes/apply', '/changes/discard', '/repos/choose', '/repos/select', ...Object.keys(SKILL_METHODS)]
           if (req.method !== 'POST' || !POSTS.includes(route)) {
             return reply(404, { error: `No such route: ${req.method} /bob-api${route}` })
           }
@@ -671,6 +687,9 @@ function bobBridge(): Plugin {
           // The dialog waits for the user, so it gets minutes rather than seconds.
           if (route === '/repos/choose') {
             return reply(200, await rpc('orchestrator/chooseFolder', undefined, ctl.signal, 5 * 60_000))
+          }
+          if (SKILL_METHODS[route]) {
+            return reply(200, await rpc(SKILL_METHODS[route], body, ctl.signal))
           }
           if (route === '/repos/select') {
             return reply(200, await rpc('orchestrator/setRepo', { path: String(body.path ?? '') }, ctl.signal))

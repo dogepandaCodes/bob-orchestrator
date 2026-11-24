@@ -49,6 +49,8 @@ through ICA call these tools — see "Bob in the chat" in `context/CLAUDE.md`.
 | `POST /bob-api/changes/discard` | `orchestrator/discardChange` with `{ id }` |
 | `POST /bob-api/repos/choose` | `orchestrator/chooseFolder` — opens the OS's folder dialog; `{ path }`, or `null` if cancelled |
 | `POST /bob-api/repos/select` | `orchestrator/setRepo` with `{ path }` — switches every tool to that folder |
+| `GET /bob-api/skills` | `orchestrator/skills` — the skills Bob sees in the current repo, and the roles switch |
+| `POST /bob-api/skills/{read,auto,create,update,roles}` | read one skill, set whether Bob uses it on its own, create, edit, and the roles switch |
 
 Local only: the peer must be loopback, `Host` must be localhost, and any
 `Origin` must match `Host` — a page on another site, or a DNS-rebinding
@@ -88,8 +90,9 @@ filter did (`security`, `blocked`, `redactions`).
 
 Non-standard methods beside the MCP ones, for the web app: `orchestrator/status`,
 `orchestrator/setSecurity`, `orchestrator/changes`, `orchestrator/applyChange`,
-`orchestrator/discardChange`, `orchestrator/chooseFolder` and
-`orchestrator/setRepo`. Applying is deliberately a method and not a
+`orchestrator/discardChange`, `orchestrator/chooseFolder`, `orchestrator/setRepo`
+and the skill methods (`orchestrator/skills`, `readSkill`, `setSkillAuto`,
+`createSkill`, `updateSkill`, `setRolesUseSkills`). Applying is deliberately a method and not a
 tool, so no model can apply a change — only the app's buttons reach it.
 `notifications/cancelled` is honored — it kills the Bob run behind that request.
 
@@ -186,7 +189,7 @@ for the orchestrator. A role that forgets the block still returns its prose.
 ```
 bob run --format json --workspace <dir> --mode orch-<role> --max-turns <n> \
   [--resume <task_id>] \
-  --disable-tool-groups [edit,]execute,mcp,mode,subtask,subagent,workflow \
+  --disable-tool-groups [edit,][skill,]execute,mcp,mode,subtask,subagent,workflow \
   --disable-mcp --disable-subagents
 ```
 
@@ -194,7 +197,8 @@ bob run --format json --workspace <dir> --mode orch-<role> --max-turns <n> \
   pre-approves every tool it calls. Nothing may execute, reach other servers,
   switch mode (which could hop back to Agent and take the pre-approval with it)
   or spawn Bob's own subagents — orchestration has one owner. Only the
-  implementer keeps `edit`.
+  implementer keeps `edit`. `skill` is in every role's ceiling and disabled
+  here unless the user turned skills on for roles (see Skills).
 - **Bob refuses paths outside the workspace**, absolute or via `..` (verified
   against 2.0.5), so the implementer's edits stay in its worktree.
 - **A repository can shadow a role.** Bob merges workspace modes over global
@@ -213,6 +217,34 @@ bob run --format json --workspace <dir> --mode orch-<role> --max-turns <n> \
   `max_cost`, `tool_calls` and `duration_ms` — no token counts.
 - Timeouts by role: 240 s for explorer and verifier, 300 s for the reviewer,
   600 s for the implementer. Cancelling the request kills the run.
+
+### Skills
+
+`mcp/skills.mjs` lists the skills Bob itself would load for the current repo,
+in Bob's order — first match by name wins:
+
+```
+<repo>/.bob/skills, <repo>/.agents/skills, <repo>/.claude/skills, <repo>/.bob/<prefix>/skills
+~/.bob/skills
+~/.bob/plugins/<plugin>/skills          (listed read-only)
+```
+
+- A skill is `<name>/SKILL.md`: frontmatter `name`, `description` (what makes
+  Bob use it) and optional `metadata`, then the body Bob follows. Bob skips a
+  folder name outside `^[a-z0-9]+(-[a-z0-9]+)*$` without saying so; the list
+  flags those.
+- **On/off is Bob's own setting**, `metadata.disable-model-invocation`, written
+  into that SKILL.md: off means Bob never uses it on its own, only as
+  `/name`. For a global skill this applies to Bob everywhere, `bob chat`
+  included.
+- **Writes only to files the listing just returned**, never to plugin skills
+  (an update would undo the edit). New skills go to `<repo>/.bob/skills` or
+  `~/.bob/skills`.
+- **Roles and skills.** `rolesUseSkills` in `mcp/settings.local.json`, off by
+  default. When on, the `skill` group stays enabled for every role, which may
+  then use any skill Bob would use on its own — Bob has no per-mode skill list,
+  so the per-skill switch is the only filter. Verified with a repo skill that
+  marks its answers: absent with the switch off, present with it on.
 
 ### Changes
 

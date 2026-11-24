@@ -2,7 +2,8 @@ import { useState } from "react";
 import { CornerMark } from "../components/CornerMark";
 import { AddSkillModal } from "../components/AddSkillModal";
 import type { ProviderId } from "../lib/themes";
-import { bobReady, type BobChange, type BobRepo, type BobStatus, type SecurityLevel } from "../lib/bob";
+import type { SkillDrafter } from "../lib/skillDraft";
+import { bobReady, useSkills, type BobChange, type BobRepo, type BobSkill, type BobStatus, type SecurityLevel } from "../lib/bob";
 
 const SECURITY_LEVELS: {
   id: SecurityLevel;
@@ -38,21 +39,6 @@ const SECURITY_LEVELS: {
   },
 ];
 
-interface BobSkill {
-  id: string;
-  name: string;
-  desc: string;
-  instructions?: string;
-  on: boolean;
-}
-
-const INITIAL_SKILLS: BobSkill[] = [
-  { id: "endpoints", name: "Endpoint mapper", desc: "Reads route contracts and callers straight from source.", on: true },
-  { id: "secrets", name: "Secret redaction", desc: "Strips API keys, tokens, and env values from context.", on: true },
-  { id: "gitblame", name: "Git history", desc: "Surfaces recent commits and blame for touched files.", on: true },
-  { id: "tests", name: "Test locator", desc: "Finds tests and fixtures that cover a given symbol.", on: false },
-];
-
 function Toggle({ on }: { on: boolean }) {
   return (
     <span
@@ -73,33 +59,249 @@ function Toggle({ on }: { on: boolean }) {
   );
 }
 
+function Tag({ children, warn = false }: { children: React.ReactNode; warn?: boolean }) {
+  return (
+    <span
+      className="text-[10.5px] rounded-full px-1.5 py-px"
+      style={{ background: warn ? "color-mix(in srgb, #e2a336 18%, transparent)" : "var(--surface)", color: warn ? "#b7791f" : "var(--muted)" }}
+    >
+      {children}
+    </span>
+  );
+}
+
 function SkillRow({
   skill,
+  busy,
   onToggle,
   onEdit,
 }: {
   skill: BobSkill;
+  busy: boolean;
   onToggle: () => void;
   onEdit: () => void;
 }) {
   return (
-    <div className="ui w-full flex items-center gap-3 py-3 px-1">
+    <div className="ui w-full flex items-center gap-3 py-2.5 px-1">
       <div className="flex-1 min-w-0">
-        <div className="text-[13.5px] font-medium" style={{ color: "var(--fg)" }}>{skill.name}</div>
-        <div className="text-[12px] mt-0.5 truncate" style={{ color: "var(--muted)" }}>{skill.desc}</div>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[13px] font-medium mono" style={{ color: "var(--fg)" }}>{skill.name}</span>
+          {skill.overrides && <Tag>overrides a {skill.overrides} skill</Tag>}
+          {!skill.valid && <Tag warn>Bob skips this: invalid folder name</Tag>}
+          {skill.valid && !skill.auto && (skill.command ? <Tag>only as /{skill.name}</Tag> : <Tag>off</Tag>)}
+        </div>
+        <div className="text-[12px] mt-0.5 line-clamp-2" style={{ color: "var(--muted)" }} title={skill.display}>
+          {skill.description || "No description, so Bob goes by its first line."}
+        </div>
       </div>
-      <button
-        onClick={onEdit}
-        aria-label={`Edit ${skill.name}`}
-        className="shrink-0 w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors"
-        style={{ color: "var(--muted)" }}
-      >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-      </button>
-      <button onClick={onToggle} aria-pressed={skill.on} aria-label={`Toggle ${skill.name}`} className="shrink-0">
-        <Toggle on={skill.on} />
-      </button>
+      {skill.editable && (
+        <button
+          onClick={onEdit}
+          disabled={busy}
+          aria-label={`Edit ${skill.name}`}
+          className="shrink-0 w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors disabled:opacity-50"
+          style={{ color: "var(--muted)" }}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+        </button>
+      )}
+      {skill.editable ? (
+        <button
+          onClick={onToggle}
+          disabled={busy}
+          aria-pressed={skill.auto}
+          aria-label={`Let Bob use ${skill.name} on its own`}
+          title={skill.auto ? "Bob uses this on its own when it matches" : "Bob uses this only when you run it"}
+          className="shrink-0 disabled:opacity-50"
+        >
+          <Toggle on={skill.auto} />
+        </button>
+      ) : (
+        <span className="text-[11px] shrink-0" style={{ color: "var(--muted)" }}>{skill.auto ? "on" : "off"} · read-only</span>
+      )}
     </div>
+  );
+}
+
+function SkillGroup({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+  return (
+    <div className="mt-4">
+      <div className="ui flex items-baseline gap-2 mb-1.5 px-1">
+        <h3 className="text-[12.5px] font-semibold" style={{ color: "var(--fg)" }}>{title}</h3>
+        <span className="text-[11.5px] min-w-0 truncate" style={{ color: "var(--muted)" }}>{note}</span>
+      </div>
+      <div className="ui rounded-xl px-4" style={{ background: "var(--card)", border: "0.5px solid var(--border)" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const GLOBAL_PREVIEW = 6;
+
+/**
+ * The skills Bob actually sees for the current repo — its own first, then
+ * global ones, then those from plugins — re-read on every repo switch.
+ */
+function SkillsSection({ status, drafter }: { status: BobStatus | null; drafter: SkillDrafter | null }) {
+  const skills = useSkills(status?.repo);
+  const [filter, setFilter] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<{ skill: BobSkill; description: string; body: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (key: string, fn: () => Promise<unknown>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(null);
+  };
+
+  const data = skills.data;
+  const repoName = status?.repos.current.name ?? "this repo";
+  const all = data?.skills ?? [];
+  const q = filter.trim().toLowerCase();
+  const matches = all.filter((k) => !q || k.name.includes(q) || k.description.toLowerCase().includes(q));
+  const inRepo = matches.filter((k) => k.scope === "repo");
+  const global = matches.filter((k) => k.scope === "global");
+  const plugin = matches.filter((k) => k.scope === "plugin");
+  const shownGlobal = showAll || q ? global : global.slice(0, GLOBAL_PREVIEW);
+
+  const rows = (list: BobSkill[]) =>
+    list.map((skill, i) => (
+      <div key={skill.path} style={{ borderTop: i === 0 ? undefined : "0.5px solid var(--border)" }}>
+        <SkillRow
+          skill={skill}
+          busy={busy !== null}
+          onToggle={() => void run(skill.path, () => skills.setAuto(skill.path, !skill.auto))}
+          onEdit={() =>
+            void run(skill.path, async () => {
+              const content = await skills.read(skill.path);
+              setEditing({ skill, description: content.description, body: content.body });
+            })
+          }
+        />
+      </div>
+    ));
+
+  return (
+    <>
+      <div className="ui mt-7 mb-3 flex items-end justify-between gap-4">
+        <div>
+          <h2 className="text-[15px] font-semibold" style={{ color: "var(--fg)" }}>Bob skills</h2>
+          <p className="text-[12.5px] mt-1" style={{ color: "var(--muted)" }}>
+            The skills Bob sees in {repoName}. One switched off isn't used by Bob on its own, but you can still run it
+            yourself as <span className="mono">/name</span>.
+          </p>
+        </div>
+        <button
+          onClick={() => setAdding(true)}
+          disabled={!data}
+          className="ui shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50"
+          style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+          Add skill
+        </button>
+      </div>
+
+      {!data ? (
+        <p className="ui text-[12.5px]" style={{ color: "var(--muted)" }}>
+          {skills.error ? `Couldn't read Bob's skills: ${skills.error}` : "Reading Bob's skills…"}
+        </p>
+      ) : (
+        <>
+          <div className="ui rounded-xl px-4 py-3 flex items-center gap-3" style={{ background: "var(--card)", border: "0.5px solid var(--border)" }}>
+            <div className="flex-1 min-w-0">
+              <div className="text-[13.5px] font-medium" style={{ color: "var(--fg)" }}>Let the orchestrator's roles use skills</div>
+              <div className="text-[12px] mt-0.5 leading-relaxed" style={{ color: "var(--muted)" }}>
+                The explorer, verifier, implementer and reviewer may then use any skill switched on below. Bob can't
+                offer a role only some of them, so switch off what roles shouldn't reach for. Off by default.
+              </div>
+            </div>
+            <button
+              onClick={() => void run("roles", () => skills.setRolesUseSkills(!data.rolesUseSkills))}
+              disabled={busy !== null}
+              aria-pressed={data.rolesUseSkills}
+              aria-label="Let the orchestrator's roles use skills"
+              className="shrink-0 disabled:opacity-50"
+            >
+              <Toggle on={data.rolesUseSkills} />
+            </button>
+          </div>
+
+          {all.length > 8 && (
+            <input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder={`Filter ${all.length} skills…`}
+              className="ui mt-4 w-full rounded-lg px-3 py-2 text-[12.5px] outline-none"
+              style={{ background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" }}
+            />
+          )}
+          {error && <p className="ui text-[12px] mt-2" style={{ color: "#e5484d" }}>{error}</p>}
+
+          <SkillGroup title={`This repo · ${inRepo.length}`} note=".bob/skills, .agents/skills, .claude/skills · overrides global skills of the same name">
+            {inRepo.length ? (
+              rows(inRepo)
+            ) : (
+              <p className="ui text-[12.5px] py-3" style={{ color: "var(--muted)" }}>
+                {q ? "None match." : `No skills in ${repoName} yet. Add one here, and commit it so your team gets it too.`}
+              </p>
+            )}
+          </SkillGroup>
+
+          <SkillGroup title={`Global · ${global.length}`} note="~/.bob/skills · a change here applies to Bob everywhere, bob chat included">
+            {global.length ? rows(shownGlobal) : <p className="ui text-[12.5px] py-3" style={{ color: "var(--muted)" }}>{q ? "None match." : "None."}</p>}
+            {!q && global.length > GLOBAL_PREVIEW && (
+              <button
+                onClick={() => setShowAll((v) => !v)}
+                className="ui w-full text-[12px] py-2.5"
+                style={{ borderTop: "0.5px solid var(--border)", color: "var(--muted)" }}
+              >
+                {showAll ? "Show fewer" : `Show all ${global.length}`}
+              </button>
+            )}
+          </SkillGroup>
+
+          {plugin.length > 0 && (
+            <SkillGroup title={`From plugins · ${plugin.length}`} note="read-only · an update to the plugin would undo an edit">
+              {rows(plugin)}
+            </SkillGroup>
+          )}
+        </>
+      )}
+
+      {adding && (
+        <AddSkillModal
+          repoName={repoName}
+          drafter={drafter}
+          taken={all.map((k) => k.name)}
+          onClose={() => setAdding(false)}
+          onSave={async (input) => {
+            await skills.create(input);
+            setAdding(false);
+          }}
+        />
+      )}
+      {editing && (
+        <AddSkillModal
+          repoName={repoName}
+          initial={{ name: editing.skill.name, description: editing.description, body: editing.body, scope: editing.skill.scope }}
+          onClose={() => setEditing(null)}
+          onSave={async (input) => {
+            await skills.update(editing.skill.path, input);
+            setEditing(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -449,7 +651,6 @@ function ChangeRow({ change, onDecide }: { change: BobChange; onDecide: (id: str
 export function Bob({
   active,
   dark,
-  providers,
   status,
   error,
   checking,
@@ -458,10 +659,10 @@ export function Bob({
   onDecideChange,
   onChooseRepo,
   onSelectRepo,
+  skillDrafter,
 }: {
   active: ProviderId;
   dark: boolean;
-  providers: ProviderId[];
   status: BobStatus | null;
   error: string | null;
   checking: boolean;
@@ -470,26 +671,12 @@ export function Bob({
   onDecideChange: (id: string, decision: "apply" | "discard") => Promise<void>;
   onChooseRepo: () => Promise<string | null>;
   onSelectRepo: (path: string) => Promise<void>;
+  /** The chat's selected model, for drafting skills; null when none is connected. */
+  skillDrafter: SkillDrafter | null;
 }) {
   const [pending, setPending] = useState<SecurityLevel | null>(null);
   const [securityError, setSecurityError] = useState<string | null>(null);
-  const [skills, setSkills] = useState<BobSkill[]>(INITIAL_SKILLS);
-  const [addOpen, setAddOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const toggleSkill = (id: string) =>
-    setSkills((s) => s.map((k) => (k.id === id ? { ...k, on: !k.on } : k)));
-
-  const addSkill = (name: string, desc: string, instructions: string) =>
-    setSkills((s) => [
-      ...s,
-      { id: `custom-${s.length}-${Date.now()}`, name, desc, instructions, on: true },
-    ]);
-
-  const saveSkill = (id: string, name: string, desc: string, instructions: string) =>
-    setSkills((s) => s.map((k) => (k.id === id ? { ...k, name, desc, instructions } : k)));
-
-  const editingSkill = skills.find((k) => k.id === editingId) ?? null;
   const link = linkOf(status, checking);
   const bob = status?.bob;
 
@@ -653,38 +840,7 @@ export function Bob({
           </p>
         )}
 
-        <div className="ui mt-7 mb-3 flex items-end justify-between gap-4">
-          <div>
-            <h2 className="text-[15px] font-semibold flex items-center gap-2" style={{ color: "var(--fg)" }}>
-              Bob skills
-              <span className="text-[10.5px] font-medium rounded-full px-2 py-0.5" style={{ background: "var(--surface)", color: "var(--muted)" }}>
-                Preview
-              </span>
-            </h2>
-            <p className="text-[12.5px] mt-1" style={{ color: "var(--muted)" }}>
-              Toggle the capabilities Bob can use when answering repo queries.
-            </p>
-          </div>
-          <button
-            onClick={() => setAddOpen(true)}
-            className="ui shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12.5px] font-medium"
-            style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
-            Add skill
-          </button>
-        </div>
-        <div className="ui rounded-xl px-4" style={{ background: "var(--card)", border: "0.5px solid var(--border)" }}>
-          {skills.map((skill, i) => (
-            <div key={skill.id} style={{ borderTop: i === 0 ? undefined : "0.5px solid var(--border)" }}>
-              <SkillRow
-                skill={skill}
-                onToggle={() => toggleSkill(skill.id)}
-                onEdit={() => setEditingId(skill.id)}
-              />
-            </div>
-          ))}
-        </div>
+        <SkillsSection status={status} drafter={skillDrafter} />
 
         <div
           className="ui mt-4 rounded-xl p-4 flex items-start gap-3 text-[12.5px]"
@@ -699,32 +855,6 @@ export function Bob({
         </div>
       </div>
 
-      {addOpen && (
-        <AddSkillModal
-          providers={providers}
-          onClose={() => setAddOpen(false)}
-          onAdd={(name, desc, instructions) => {
-            addSkill(name, desc, instructions);
-            setAddOpen(false);
-          }}
-        />
-      )}
-
-      {editingSkill && (
-        <AddSkillModal
-          providers={providers}
-          initial={{
-            name: editingSkill.name,
-            desc: editingSkill.desc,
-            instructions: editingSkill.instructions,
-          }}
-          onClose={() => setEditingId(null)}
-          onAdd={(name, desc, instructions) => {
-            saveSkill(editingSkill.id, name, desc, instructions);
-            setEditingId(null);
-          }}
-        />
-      )}
     </div>
   );
 }
