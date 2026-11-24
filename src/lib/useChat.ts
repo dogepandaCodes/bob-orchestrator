@@ -187,15 +187,9 @@ function learnToolsRefusal(model: string): void {
   }
 }
 
-/** Enough for any real question; a model still calling after this is looping. */
-const MAX_TOOL_ROUNDS = 6;
-
-/**
- * Bob runs cost real money and a fan-out multiplies them. This is the ceiling
- * for one reply — an implement/review cycle of three rounds plus a broad
- * question's worth of explorers fits under it.
- */
-const MAX_TOOL_CALLS = 16;
+// No ceiling on rounds or calls: a reply runs until the model stops calling
+// tools, however many Bob runs the task takes. Stop is the user's control —
+// it aborts every call in flight, which kills the Bob runs behind them.
 
 /** What the chat needs to offer Bob to a model. */
 export interface BobTools {
@@ -359,14 +353,9 @@ export function useChat(
 
       try {
         let result = await opening();
-        let ran = 0;
-        for (let n = 1; ; n++) {
+        for (;;) {
           const calls = useTools ? (result?.toolCalls ?? []) : [];
           if (calls.length === 0) break;
-          if (n > MAX_TOOL_ROUNDS) {
-            addNote(`Stopped after ${MAX_TOOL_ROUNDS} rounds of Bob calls — ask a follow-up to continue.`);
-            break;
-          }
 
           // All at once: a model asks for several in one turn when they are
           // independent — that is the fan-out. The server queues Bob runs past
@@ -380,19 +369,12 @@ export function useChat(
               const fact = pending[i];
               const started = performance.now();
               let outcome: ToolOutcome;
-              if (++ran > MAX_TOOL_CALLS) {
-                outcome = {
-                  text: `Not run: this reply has used its ${MAX_TOOL_CALLS} tool calls. Answer with what you have and tell the user what is still open.`,
-                  isError: true,
-                };
-              } else {
-                try {
-                  outcome = await runTool(call, ctl.signal);
-                } catch (e) {
-                  if (isAbort(e)) throw e;
-                  // The model hears about a broken bridge and can answer without it.
-                  outcome = { text: errorText(e), isError: true };
-                }
+              try {
+                outcome = await runTool(call, ctl.signal);
+              } catch (e) {
+                if (isAbort(e)) throw e;
+                // The model hears about a broken bridge and can answer without it.
+                outcome = { text: errorText(e), isError: true };
               }
               const settled: Fact = {
                 ...fact,

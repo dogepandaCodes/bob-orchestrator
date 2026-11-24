@@ -220,7 +220,7 @@ export const TOOLS = [
     description:
       "An independent Bob Reviewer critiques a change made by implement_change against its task: correctness, callers and contracts, scope, fit with the codebase, safety, tests. " +
       "Returns approve or changes_requested with issues by severity (blocker, major, minor), each cited and checked against the code. " +
-      "When changes are requested, send the blocker and major issues back with implement_change and the same change_id, then review again — at most 3 rounds. " +
+      "When changes are requested, send the blocker and major issues back with implement_change and the same change_id, then review again, until it is approved. " +
       "The same Reviewer is resumed on later rounds, so it checks whether its earlier issues were addressed.",
     inputSchema: {
       type: "object",
@@ -255,7 +255,7 @@ export const PLAYBOOK = [
   "- Listing or searching routes: use list_endpoints / search_endpoints / diff_route first. They are instant and exhaustive.",
   "- Questions about the code: split the question into independent parts and call delegate (role explorer) once per part in the same turn. They run in parallel. Give each a self-contained task.",
   "- When a finding decides what you do next, or two answers disagree, call delegate with role verifier and the exact claims.",
-  "- Code changes: implement_change, then review_change. If the verdict is changes_requested, pass the blocker and major issues back with implement_change and the same change_id, then review again. Stop after 3 rounds and tell the user what is still open.",
+  "- Code changes: implement_change, then review_change. If the verdict is changes_requested, pass the blocker and major issues back with implement_change and the same change_id, then review again. Keep going until the reviewer approves and the task is done — there is no limit on rounds or Bob calls. Only if the same issue survives two revisions unchanged, stop and ask the user how to settle it.",
   "- Never say a change is applied. The user applies it from the app; until then it lives only in its own worktree.",
   "- Cite file:line from the results. A citation the server marked as not holding up is not evidence — say so, or check it.",
 ].join("\n");

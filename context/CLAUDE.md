@@ -320,8 +320,10 @@ Home ─> useChat tool loop ─> /bob-api (dev server) ─> mcp/server.mjs ─> 
   tools, run **all of that turn's calls together** through `/bob-api/call` —
   that is the fan-out; the server queues Bob runs past three — append the
   round (`assistant` with `tool_calls`, then one `tool` message per call) and
-  stream again. Capped at 6 rounds and 16 tool calls per reply. Usage sums
-  across rounds. Stop aborts every in-flight call, which kills the Bob runs.
+  stream again, until the model stops calling tools — **no cap on rounds or
+  calls** (2026-10-27, at the user's request: a website build outran the old
+  6-round cap mid-task). Usage sums across rounds. Stop is the control: it
+  aborts every in-flight call, which kills the Bob runs.
 - **The model leads a team of Bob roles** — explorer, verifier, implementer,
   reviewer; see "Orchestrating Bob" below. The playbook is the server's MCP
   `instructions`, and the chat puts the same text in `system`, so the chat and
@@ -371,7 +373,8 @@ installed as a Bob plugin and differing by stance and permission, not topic:
 - **The model decides the fan-out**, guided by the playbook: independent
   questions as parallel `delegate` calls; a verifier when a finding decides the
   next step or two answers disagree; `implement_change` → `review_change` →
-  revise with the blocker and major issues, at most three rounds.
+  revise with the blocker and major issues, until the reviewer approves. Only
+  an issue that survives two revisions unchanged goes back to the user.
 - **Citations are checked, not trusted.** The server checks every `file:line`
   against the code and marks the ones that fail; the trace says how many held.
 - **Follow-ups resume the same agent** (`bob run --resume`), so a second

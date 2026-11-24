@@ -78,7 +78,7 @@ slow paraphrase of the same facts.
 
 The server's `initialize` result carries `instructions` — the playbook for
 leading the roles (fan out explorers in one turn, verify what decides the next
-step, implement → review → revise for at most three rounds, never claim a
+step, implement → review → revise until approved, never claim a
 change is applied). The web app puts the same text in its system prompt.
 
 Every result carries `_meta["orchestrator/trace"]`: `source` (`"bob"` or
