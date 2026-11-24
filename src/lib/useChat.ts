@@ -38,8 +38,11 @@ export interface Turn {
   facts?: Fact[];
 }
 
+// Time-stamped as well as counted: a hot reload of this module restarts the
+// counter while the turns it numbered are still on screen, and a reused id
+// would patch the wrong turn. So would turns restored from a saved session.
 let seq = 0;
-const nextId = () => `t${++seq}`;
+const nextId = () => `t${Date.now().toString(36)}${(++seq).toString(36)}`;
 
 /* ------------------------------------------------------------------ models */
 

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { PROVIDERS, type ProviderId } from "../lib/themes";
 import type { Turn } from "../lib/useChat";
 import type { BobChange, BobRepo, Fact } from "../lib/bob";
+import { currentSessionId, saveSession, titleOf, trailOf } from "../lib/sessions";
 import { EFFORT_LABEL, type Effort, type ModelOption } from "../lib/providers";
 import { ProviderBadge } from "../components/Logos";
 import { CornerMark } from "../components/CornerMark";
@@ -497,6 +498,30 @@ export function Home({
   onOpenRepo?: () => void;
 }) {
   const [draft, setDraft] = useState("");
+
+  // Saves the conversation on screen to this browser, a moment after each
+  // change. The id is the tab's, so a reload keeps writing to the same record.
+  const sessionId = useRef(currentSessionId());
+  const created = useRef(Date.now());
+  const [saved, setSaved] = useState<{ ok: boolean; at: number; why?: string } | null>(null);
+  useEffect(() => {
+    if (turns.length === 0) return;
+    const timer = window.setTimeout(() => {
+      saveSession({
+        id: sessionId.current,
+        title: titleOf(turns),
+        created: created.current,
+        updated: Date.now(),
+        trail: trailOf(turns),
+        repo: repo ? { path: repo.path, name: repo.name } : undefined,
+        turns,
+      })
+        .then(() => setSaved({ ok: true, at: Date.now() }))
+        .catch((e) => setSaved({ ok: false, at: Date.now(), why: e instanceof Error ? e.message : String(e) }));
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [turns, repo]);
+
   const changesCtx = useMemo<Changes | null>(
     () => (onReloadChanges && onDecideChange ? { list: changes, reload: onReloadChanges, decide: onDecideChange } : null),
     [changes, onReloadChanges, onDecideChange],
@@ -613,6 +638,22 @@ export function Home({
               onAdd={onConnect}
             />
             <div className="flex items-center gap-2 min-w-0">
+              {saved && (
+                <span
+                  className="ui shrink-0 inline-flex items-center gap-1 text-[11.5px]"
+                  style={{ color: saved.ok ? "var(--muted)" : "#e2a336" }}
+                  title={
+                    saved.ok
+                      ? `Saved in this browser at ${new Date(saved.at).toLocaleTimeString()}`
+                      : `Couldn't save this chat: ${saved.why}`
+                  }
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d={saved.ok ? "M5 12l5 5L20 7" : "M12 8v5M12 16h.01"} />
+                  </svg>
+                  {saved.ok ? "Saved" : "Not saved"}
+                </span>
+              )}
               {repo && (
                 <button
                   onClick={onOpenRepo}
