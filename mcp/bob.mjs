@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { execFile, spawn } from "node:child_process";
+import { progress } from "./progress.mjs";
 
 /**
  * Bob is a CLI, not an MCP server — this leg is process invocation (Bob Shell's
  * `bob run`) and has no protocol guarantees beyond its --format json result.
  */
-const bobBin = () => process.env.BOB_BIN || "bob";
+export const bobBin = () => process.env.BOB_BIN || "bob";
 const BOB_MAX_OUTPUT = 4 * 1024 * 1024;
 
 // Each run is a full agent with its own model calls; past a few at once the
@@ -19,8 +20,9 @@ const MAX_PARALLEL = Math.max(1, Number(process.env.BOB_MAX_PARALLEL) || 3);
 // mode of its own. Nothing executes, reaches other servers, switches mode (which
 // could hop back to Agent and take the pre-approval with it) or delegates.
 // Editing is the implementer's alone; skills only when the user allowed them.
+// Dev mode's panes run Bob's own UI under the same flags (mcp/term/bobslot.mjs).
 const NEVER = ["execute", "mcp", "mode", "subtask", "subagent", "workflow"];
-const boundary = (edit, skills) => [
+export const boundary = (edit, skills) => [
   "--disable-tool-groups",
   [...(edit ? [] : ["edit"]), ...(skills ? [] : ["skill"]), ...NEVER].join(","),
   "--disable-mcp",
@@ -53,6 +55,16 @@ export function bobVersion() {
 }
 
 export const abortError = () => Object.assign(new Error("Cancelled"), { name: "AbortError" });
+
+/** Bob stopped because the run used its --max-turns, not because something broke. */
+export const isTurnLimit = (text, name) =>
+  name === "MaxTurnsReachedError" || /task limit reached|max(imum)?\s+(configured\s+)?turns/i.test(String(text ?? ""));
+
+/**
+ * A failed run, carrying what a retry needs: the Bob task id (resuming it keeps
+ * the agent's context) and whether it only ran out of turns.
+ */
+export const runError = (message, { taskId = null, turnLimit = false } = {}) => Object.assign(new Error(message), { taskId, turnLimit });
 const lastLine = (text) =>
   String(text).trim().split("\n").filter(Boolean).pop()?.replace(/^Error:\s*/, "") ?? "";
 
@@ -97,6 +109,16 @@ function shadowedRoles(workspace) {
   return found;
 }
 
+export function assertOwnRoles(workspace) {
+  const shadowed = shadowedRoles(workspace);
+  if (shadowed.length) {
+    throw new Error(
+      `This repository defines its own Bob modes named ${[...new Set(shadowed)].join(", ")}, which would replace ` +
+        "the orchestrator's roles. Rename them in its .bob folder to use the orchestrator here.",
+    );
+  }
+}
+
 /* ---------------------------------------------------------------- the queue */
 
 let running = 0;
@@ -128,6 +150,23 @@ function release() {
   else running--;
 }
 
+/**
+ * Runs `fn` once a run slot is free. Hidden runs only: in dev mode a role runs
+ * in its pane, and the terminal host (mcp/term/host.mjs) keeps the cap there.
+ */
+export async function withRunSlot(signal, fn) {
+  if (running >= MAX_PARALLEL) progress(`Waiting for a free Bob slot: ${MAX_PARALLEL} runs at once, all busy`);
+  await acquire(signal);
+  try {
+    // Cancelled while queued, after a slot was already handed over.
+    if (signal?.aborted) throw abortError();
+    progress("Bob is working (hidden run)");
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
 /* ------------------------------------------------------------------ one run */
 
 /**
@@ -140,21 +179,12 @@ function release() {
  *   skills     whether the run may use Bob's skills (the user's switch)
  *   resume     a previous run's task id: the same agent, with its memory
  */
-export async function runBob({ prompt, mode, workspace, edit = false, skills = false, resume, maxTurns = 12, timeout = 180_000, signal }) {
+export async function runBob({ prompt, mode, workspace, edit = false, skills = false, resume, maxTurns = "1000000", timeout = null, signal }) {
   if (signal?.aborted) throw abortError();
-  const shadowed = shadowedRoles(workspace);
-  if (shadowed.length) {
-    throw new Error(
-      `This repository defines its own Bob modes named ${[...new Set(shadowed)].join(", ")}, which would replace ` +
-        "the orchestrator's roles. Rename them in its .bob folder to use the orchestrator here.",
-    );
-  }
+  assertOwnRoles(workspace);
 
-  await acquire(signal);
-  try {
-    // Cancelled while queued, after a slot was already handed over.
-    if (signal?.aborted) throw abortError();
-    return await new Promise((done, fail) => {
+  return withRunSlot(signal, () =>
+    new Promise((done, fail) => {
       const started = Date.now();
       let settled = false;
       const settle = (fn, value) => {
@@ -183,10 +213,13 @@ export async function runBob({ prompt, mode, workspace, edit = false, skills = f
         settle(fail, abortError());
       };
       signal?.addEventListener("abort", onAbort, { once: true });
-      const timer = setTimeout(() => {
-        child.kill("SIGTERM");
-        settle(fail, new Error(`Bob did not answer within ${timeout / 1000} s`));
-      }, timeout);
+      // No timer unless a cap was set: a working run is never cut off by the clock.
+      const timer = timeout
+        ? setTimeout(() => {
+            child.kill("SIGTERM");
+            settle(fail, new Error(`Bob did not answer within ${timeout / 1000} s`));
+          }, timeout)
+        : null;
 
       let stdout = "";
       let stderr = "";
@@ -213,15 +246,13 @@ export async function runBob({ prompt, mode, workspace, edit = false, skills = f
           lastLine(stderr) ||
           lastLine(stdout) ||
           `exited with code ${code}`;
-        settle(fail, new Error(`Bob: ${reason}`));
+        settle(fail, runError(`Bob: ${reason}`, { taskId: result?.stats?.task_id ?? resume ?? null, turnLimit: isTurnLimit(reason) }));
       });
 
       // Stdin, not argv: a prompt starting with "-" would parse as a flag, and
       // argv is readable by every process on the machine through `ps`.
       child.stdin.on("error", () => {}); // Bob may exit before reading it
       child.stdin.end(prompt);
-    });
-  } finally {
-    release();
-  }
+    }),
+  );
 }

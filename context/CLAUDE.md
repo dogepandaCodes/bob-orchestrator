@@ -133,9 +133,9 @@ is no backend. Verified: all three pass a CORS preflight from the dev origin.
   supplies the per-vendor event shape.
 - **`apiError` / `networkError`** name the likely cause. A browser CORS block
   arrives as a bare `TypeError: Failed to fetch`, which tells a user nothing.
-- **Keys live in `localStorage`**, readable by any script on the origin. Fine
-  for a local dev tool driving the user's own keys; a hosted build must move
-  them server-side and give the browser a session token instead.
+- **Keys live in the account, server-side**, and the browser holds a Supabase
+  session instead; see "Accounts: sign-in and write-only keys". Keys from the
+  old `localStorage` store are offered for moving at sign-in.
 
 ### Custom endpoints (`compatible`)
 
@@ -345,7 +345,8 @@ Home ─> useChat tool loop ─> /bob-api (dev server) ─> mcp/server.mjs ─> 
   reviewer's verdict, the diff's size — who answered and how long; open for
   arguments, the exact result the model saw, security level, redactions, Bob's
   cost and task id. Each sits where the call happened (`Fact.at`). A change's
-  latest trace carries **Apply to my files** and **Discard**.
+  latest trace carries **Apply to my files** and **Discard**, or says it was
+  applied: the orchestrator applies an approved change itself.
 - **Security is shared.** One level, in `mcp/settings.local.json`, governs both
   server copies (the dev server's and Claude Code's). Vite's watcher ignores
   that file — watching it reloaded the page on every change.
@@ -379,35 +380,43 @@ installed as a Bob plugin and differing by stance and permission, not topic:
   against the code and marks the ones that fail; the trace says how many held.
 - **Follow-ups resume the same agent** (`bob run --resume`), so a second
   question or a revision round doesn't re-read the repo.
-- **Only the user applies a change.** Applying is a server method reached by
-  the page's buttons, not a tool. It lands as uncommitted edits.
+- **The orchestrator applies an approved change** (`apply_change`, since
+  2026-11-24). The server only takes a change whose latest review approved
+  exactly its current version. It lands as uncommitted edits; the page's
+  Apply and Discard stay for anything the reviewer hasn't approved.
 
 Mechanics — flags, worktrees, shadowed modes, git hooks — are in
 `mcp/README.md`.
 
-### Planned: hosted auth and key storage
+### Accounts: sign-in and write-only keys
 
-Users will sign in with **Google or Apple**, and keys will live in **Supabase**
-rather than `localStorage`. `LoginModal`'s provider buttons are the placeholder
-for that flow.
+Users sign in with an **emailed code**, plus **GitHub** and **Google** when the
+Supabase project turns them on (the dialog asks Supabase Auth's settings).
+Apple was dropped: it needs the paid Apple Developer Program, and Apple's rules
+about offering it bind App Store apps only. Chat, connecting a provider and
+dev mode need an account; the Bob and Context pages don't. Setup steps are in
+`supabase/README.md`.
 
-One fork to settle before building it — Supabase solves *sync and auth*, not
-*exposure*:
+The fork above was settled for **keys that never leave the server**:
 
-- **Keys fetched down to the browser.** Supabase becomes a synced vault and the
-  adapters stay exactly as they are. But the key still sits in the page at call
-  time, readable by any script on the origin — no better than today on that axis.
-- **Keys never leave the server.** Provider calls move behind a Supabase Edge
-  Function. Real isolation, and it drops the CORS constraints that shaped the
-  adapters (`anthropic-dangerous-direct-browser-access` stops being needed, and
-  the Admin API becomes reachable, so workspace ids could be discovered instead
-  of pasted). The cost is owning a streaming proxy: SSE has to be relayed rather
-  than read directly, and the per-vendor quirks move server-side with it.
+- `public.credentials` holds one row per user and provider, the key sealed with
+  AES-256-GCM under `CREDENTIALS_KEY` (a function secret), bound to user and
+  provider. RLS on, no policies, privileges revoked from `anon` and
+  `authenticated`: only the two Edge Functions, with the secret key, touch it.
+- `keys` lists (never a key), saves, deletes, and `test`s a key not yet saved
+  (listing models and Gemini's countTokens only).
+- `chat` forwards a provider request with the saved key: the page still builds
+  each vendor's request and reads its stream (`src/lib/providers/transport.ts`
+  replaces the adapters' `fetch`), so the per-vendor quirks stayed client-side.
+  Paths are allowlisted per wire; base URLs only `https` under `GATEWAY_HOSTS`
+  (default `ibm.com`: the ICA gateways), no redirects followed.
+- The page keeps provider, wire, base URL, workspace and the key's last four.
 
-Only the second actually protects the key. Whichever is chosen, the keys table
-needs row-level security scoped to the owner — a vault with permissive RLS is
-worse than `localStorage`, because one policy mistake leaks every user's keys at
-once rather than one user's.
+Costs: Supabase stops a function after 150 s (free) / 400 s (paid), which cuts
+off a longer reply; a localhost or intranet base URL can't be proxied (none is
+offered now); ICA from Supabase's network is untested.
+
+---
 
 ---
 
@@ -432,10 +441,24 @@ once rather than one user's.
 | `mcp/changes.mjs` | The implementer's worktrees, and applying or discarding a change |
 | `mcp/workspace.mjs` | Which repo the server works in: switching, validation, recents, the native folder dialog |
 | `mcp/skills.mjs` | Bob's skills as Bob loads them: listing, the per-skill switch, create and edit |
+| `mcp/term/host.mjs` | Dev mode's terminal host: real terminals for the orchestrator's CLI and each Bob role, served to the page over a WebSocket |
+| `mcp/term/bobslot.mjs` | One role's tab: Bob's own UI under the role's flags, a run pasted in, the answer read back |
+| `mcp/term/clis.mjs` | The orchestrator CLIs (Claude Code, Codex, OpenCode): sign-in with their own account or an ICA agent key, the models a key can use, attaching this server, and starting each as the team lead |
+| `mcp/knowledge.mjs` | The repo's knowledge graph: finding graphs, the tree and pages for dev mode, the index for `read_knowledge`, mapping changed code to graph folders, recording an applied change's page updates |
+| `mcp/kgupdates.mjs` | Knowledge-graph updates awaiting the user's review (`~/.orchestrator/kg-updates`), and their approval |
+| `mcp/playbook.mjs` | How the orchestrator leads the team: the shared playbook (MCP instructions and the chat's system prompt) and dev mode's team-lead brief |
+| `mcp/term/pane.mjs` | A terminal: node-pty plus a headless xterm copy of its screen |
+| `mcp/term/client.mjs`, `bridge.mjs` | Reaching the host from the dev server and from the MCP server |
+| `mcp/panes.mjs` | Server side of dev mode: sends a role's run to the host |
+| `mcp/bobstore.mjs` | Reads Bob's own task store (SQLite), which is how a run in Bob's UI reports back |
+| `src/components/HackerWorkspace.tsx`, `HackerLaunch.tsx`, `TermView.tsx` | Dev mode's page: the layout, the launcher, one xterm.js pane |
 | `mcp/redact.mjs` | Outbound redaction and forbidden paths, per security level |
 | `mcp/settings.mjs` | The shared security level (`mcp/settings.local.json`) |
 | `.mcp.json` | Registers the server with Claude Code for this repo |
-| `vite.config.ts` | Dev-server plugins, including the `/ica-gw` forwarder and the `/bob-api` bridge |
+| `vite.config.ts` | Dev-server plugins, including the `/ica-gw` forwarder (no longer used by the page) and the `/bob-api` bridge |
+| `supabase/` | Accounts: the credentials migration, the `keys` and `chat` Edge Functions, Auth settings and the code email |
+| `src/lib/supabase.ts`, `auth.ts`, `keys.ts` | The Supabase client and function calls, sign-in state (`useAuth`), the account's connections |
+| `src/components/LoginModal.tsx`, `SessionLock.tsx`, `MoveKeysModal.tsx` | Sign-in dialog, dev mode's lock, moving old browser keys to the account |
 | `src/lib/bob.ts` | The page's client for `/bob-api`, facts, grounding prompt, `useBob()` |
 | `src/App.tsx` | Control surface shell |
 | `src/pages/` | Home (Connect Claude), Context (session history), Bob (setup, security, skills) |
@@ -530,6 +553,41 @@ the model, not while a Bob call's own spinner is running.
 
 Switching provider with an active thread opens a **pre-switch confirm**, and
 the dial is **locked while a reply is streaming** — see Provider handoff.
+
+**Dev mode** (2026-11-24) is a switch beside the composer, and on the
+empty state, since it needs no chat provider. It opens a launcher: pick the
+orchestrator CLI (Claude Code, Codex or OpenCode) and how it signs
+in (an ICA Coding Agents key, or the CLI's own account). With a key, Start
+checks it and which models it can actually use with that CLI: only the CLI's
+own family (Claude models for Claude Code, GPT for Codex), each tried with a
+one-token request, since ICA lists models a key can't run — some need special
+permission (2026-11-24, after the user's real key listed GPT models and
+`claude-opus-5-5` for Claude Code). For Claude Code, only the Opus, Sonnet
+and Haiku tiers count as its family (2026-11-25): with ICA's
+`claude-advantage-assist`, Claude Code warned that it didn't recognize the
+model and assumed a 1M-token context window.
+
+Then the page becomes the workspace. The CLI is on top: the main pane, with a
+gold border and a navy background. Bob's own UI for each role is below, with
+more tabs when a role runs in parallel, and the knowledge graph pane is on the
+left: the session repo's knowledge graph (docs in the `docs/orchestrator/`
+shape: a folder per topic with an `overview.md` index, pages with
+title/keywords/summary headers, `master_doc_plan.md` at the root), found by
+scanning for `overview.md` + `master_doc_plan.md` or through the repo's
+`AGENTS.md` index (`mcp/knowledge.mjs`). Pages open in a reader over the
+terminals, with links between pages. A toolbar
+holds the **model** menu (ICA only: the usable models; picking one restarts
+the CLI on it in the same conversation, refused while a Bob agent works),
+**Changes** (the Implementer's changes; the orchestrator applies approved
+ones itself, and Apply and Discard stay for the rest) and **Turn off**. An
+**expand button** in the bottom-right corner of the orchestrator's terminal
+switches from the grid (the team in a 2x2 grid below the top pane) to focus
+(the top pane fills the space and the team shrinks to its title bars in one
+row, a click opening one) and back (2026-11-30: the user wanted the
+orchestrator expandable, and preferred this corner button to a toolbar
+switch). The terminals live in their own
+host process, so a reload reconnects to them. The mechanics are in
+`mcp/README.md`, under "Dev mode".
 
 ### Context (`src/pages/Context.tsx`)
 
@@ -684,7 +742,8 @@ clients we do not control.
 
 `list_endpoints()` · `get_endpoint_contract(route)` · `search_endpoints(keyword)`
 · `diff_route(old, new)` · `delegate(role, task, follow_up?)` ·
-`implement_change(task, change_id?)` · `review_change(change_id, focus?)`
+`implement_change(task, change_id?)` · `review_change(change_id, focus?)` ·
+`show_change(change_id, files?, part?)`
 
 The listing tools answer from the source scanner even with Bob present —
 exhaustive, instant, free. `get_endpoint_contract` returns the scanner's facts
@@ -912,7 +971,8 @@ stance and permission, not topic. An implementer exists, but its work is always
 critiqued by a separate reviewer, and it works in a git worktree so the user's
 checkout is never written by Bob. The model performs the fan-out (one owner of
 orchestration — Bob's own subagents stay disabled); applying a change is the
-user's decision alone, so it is not a tool.
+user's decision alone, so it is not a tool. *(Changed 2026-11-24: the
+orchestrator now applies what the reviewer approves — see below.)*
 
 **Choosing a repo: the agent on that machine picks, never the browser or SSH
 (2026-10-27).** Bob needs a real path, which only a process on the machine
@@ -924,6 +984,194 @@ never adds one. A VM gets its own agent; the hosted app never SSHes anywhere
 (see Deployment). SSH is acceptable only from the user's machine with their own
 keys, to bootstrap that agent — the VS Code Remote-SSH pattern. One repo per
 conversation: facts carry the repo they came from and replay only there.
+
+**Dev mode runs in terminals in the app, with each role in Bob's own UI
+(2026-11-24).** The user wanted to watch the agents work in real terminals: the
+vendor's CLI on top, highlighted as the main pane, and Bob's default UI per
+role below, every pane taking input.
+- **cmux, then replaced.** The first version opened a cmux workspace (macOS)
+  through AppleScript. The user then asked for the terminals inside the app.
+  cmux can't be embedded, so the panes became node-pty terminals in a host
+  process, drawn with xterm.js.
+- **What that fixed.** It removed the AppleScript permission prompt, cmux's
+  blank hidden tabs, the focus-stealing tab switch and the tint that never
+  showed. It also isn't Mac-only, which fits the plan of one agent per
+  machine.
+- **Answers from Bob's own UI.** `bob chat` has no JSON result, so the answer
+  is read back from Bob's own task store. That keeps report parsing and
+  citation checks unchanged.
+- **Auto-approve.** Bob's agents run with `--auto-approve` (the user's choice);
+  the tool-group flags stay the boundary.
+- **ICA Coding Agents keys for the orchestrator CLI.** They were dropped
+  for the chat in September, since one ICA API key covers it, but they are
+  the credential ICA issues for these tools. The user holds keys for
+  claude-code, codex, open-code, ica-edge and cline. The first three are
+  wired in. Each key is kept in localStorage like the provider keys, and
+  never written to disk on the host side.
+- **Dev mode's terminals go light or dark with the app, keeping the programs'
+  own design (2026-11-25).** They were fixed dark. The user wants Claude
+  Code's and Bob Shell's own looks kept, only in their light versions when the
+  app is light; a first try that tinted the terminals with the app's theme
+  colours was not it. So the terminals are plain: the original dark colours,
+  or a white counterpart. The host answers programs' colour queries (OSC
+  10/11, colour-scheme reports) with them, and Claude Code on its auto theme,
+  Bob, Codex and OpenCode each pick their own palette from that answer at
+  start. The host answers, not the page, because Bob waits only 100 ms for it
+  and may start with no page connected.
+- **A pane restarts Bob for a fresh task; Bob's /clear is not used
+  (2026-11-25).** Bob 2.1.0 takes about 40 s to start (idle, polling IBM's
+  profile endpoint, in any folder and with any Bob setup), so reusing the open
+  Bob through /clear ("Start a new task") was tried. In a live test /clear
+  cleared the screen and opened a new task, yet the next prompt went into the
+  previous task's conversation, sharing its context; typing it also depended
+  on timing (the command list loads after the keys). Each fresh task keeps its
+  own Bob process, so its context is certainly clean. Only that one case could
+  be tested: Bob's service was failing every request that day, so the previous
+  task had ended in an error. The same day's fixes: a restart scrolls the old
+  screen away before waiting (its leftover prompt passed for the new Bob being
+  ready), and a run confirms Bob took the prompt by the user message Bob
+  stores on submit, instead of claiming the new Bob's empty startup task.
+- **No wait in a pane run is left open; runs report progress (2026-11-26).**
+  A jam: resumed runs (an explorer's follow-up, reviewers' round 2) were never
+  pasted, and after three of them every later call queued for ever. The
+  ready check wanted "Orchestrator -" whole, but in the narrow tabs a resumed
+  Bob's footer (long context count) breaks it into "Orchestra" / "or -", and
+  the 45 s start limit had been removed the day before for slow starts. Claude
+  Code's 30-minute idle timeout then dropped each call without sending
+  notifications/cancelled, so the host never heard, and the three stuck runs
+  held all three run slots. Fixes: the ready check matches the input box's
+  shape; Bob gets 3 minutes to show its prompt; a turn whose task leaves
+  'running' unanswered fails after a minute; a waiter cancelled in the queue
+  can no longer swallow a freed slot; a fresh task opens a new tab before
+  evicting an agent, the one idle longest; and every stage streams from the
+  host to the CLI as MCP progress, so long healthy runs aren't taken for hung
+  ones. The rule: since the CLI can't be relied on to cancel, nothing in a run
+  may wait without an end of its own. Claude Code also runs these tools one at
+  a time (an MCP tool runs alongside others only with readOnlyHint), starting
+  each next call when the last moves to the background after 120 s; that is why
+  "parallel" reviews shared a tab.
+- **The orchestrator answers Bob's outside-workspace prompts, from a
+  per-call read_outside (2026-11-26).** In a pane, --auto-approve doesn't cover
+  a call outside the workspace: Bob 2.1.0 stops on "This operation affects
+  files outside the workspace" for every such read, so the user was approving
+  them by hand. Bob offers no per-run way out: no CLI flag; its settings
+  (approval.outsideWorkspaceAllowed, per-group enableOutsideWorkspace) are the
+  user's global ones; a PermissionRequest hook can deny such a call but its
+  "allow" is overridden. "Block Outside Workspace" writes
+  outsideWorkspaceAllowed=false into the global settings, and "Approve read
+  tools for task" doesn't stop the next prompt. So the tab answers on screen
+  during a run: Approve Once for a read of a path inside the tool call's
+  read_outside, Reject for everything else (writes, ungranted reads,
+  credential stores even when granted, calls Bob also flags). Approving every
+  read outside was rejected: a repository's text can steer Bob, and the grant
+  keeps the decision with the orchestrator, visible in its tool call. A
+  headless run refuses outside calls itself, so read_outside works only in
+  panes. Reject's note to Bob is "User wants to say something", so the roles
+  are told a cancelled outside call means nobody is waiting.
+- **Accounts: sign-in, write-only keys, a session that ends locks the screen
+  (2026-11-30).** Keys moved from `localStorage` to Supabase behind two Edge
+  Functions; see "Accounts: sign-in and write-only keys". A session that ends
+  on its own keeps what is on screen: the chat thread stays with a sign-in bar
+  in place of the composer, and dev mode's workspace stays visible but inert,
+  typing dropped before the host, while its terminals keep running. Signing
+  out here clears the chat and the connections. supabase-js 2.119 keeps a
+  session whose refresh is refused until its access token expires (an hour by
+  default), so the page also asks Supabase on returning to the tab and every
+  5 minutes, and after any 401 from the functions. Without Supabase settings
+  sign-in is off, chat can't send, and dev mode needs no account. The
+  functions use only web-standard APIs, so the tests run them in Node against
+  a fake Supabase.
+- **A reader scrolled up in a pane keeps their place through Bob's redraws
+  (2026-11-26).** Scrolling up in a working Bob tab threw the reader to the
+  top. Bob's ink, whenever its live area is as tall as the pane (often, in
+  11-row tabs: 12 times in 45 s), writes ESC[2J ESC[3J ESC[H and its whole
+  history again (about 170 KB) inside one synchronized update (?2026). ESC[3J
+  clears xterm's scrollback and puts the view at line 0, and a reader scrolled
+  up stays there while the history comes back. The page now writes output
+  through src/lib/keepPlace.ts: at a clear it reads the lines in view, and at
+  the end of that synchronized update, before xterm 6 draws anything, it
+  scrolls back to them (found by content, since history from before Bob's own
+  is gone). Stripping ESC[3J instead would duplicate the whole history in the
+  scrollback on every redraw.
+- **The orchestrator's tab shows its context window from the CLI's own count
+  (2026-11-25).** Each CLI already counts its context for itself, so the host
+  reads that count rather than estimating one: Claude Code's status-line
+  input (a command passed with --settings for dev mode's run only saves it),
+  Codex's rollout token_count events, OpenCode's opencode.db. A table of
+  window sizes kept here would go stale and miss ICA's own model names. Only
+  OpenCode records no window, so its size comes from OpenCode's own models.dev
+  cache when the model is listed there, and the tab shows tokens used alone
+  when it isn't.
+- **No turn or time limit on role runs (2026-11-25).** Raising the limits only
+  moved the cliff; the user found any fixed limit that fails working runs
+  frustrating. Count and clock measure nothing that matters, Bob compacts
+  context on its own, and both modes give the user a stop (chat Stop, dev-mode
+  Esc). Caps stay available through ORCHESTRATOR_MAX_TURNS and
+  ORCHESTRATOR_RUN_TIMEOUT; a run that hits one still keeps its work and agent.
+  A cost cap (Bob's --max-cost) would be the better guard if one is wanted.
+- **Turn limits raised, and a run that hits one is continued, not lost
+  (2026-11-25).** Real dev-mode tasks hit the old limits (implementer 30,
+  reviewer 20, explorer 16): Bob stopped with MaxTurnsReachedError and, on a
+  first round, the server discarded the change, edits and agent context with
+  it. Limits are now 40/40/100/60 turns (explorer/verifier/implementer/
+  reviewer), with timeouts to match and the bridge's and CLIs' tool timeouts
+  at 2400 s. A run that still hits its limit carries its Bob task id: the
+  implementer's round is committed and marked `stopped` (review and apply
+  refuse until a round finishes), and implement_change, review_change or
+  delegate's follow_up resume the same agent. Extra tabs (Implementer 2) are
+  by design: Claude Code backgrounds a tool call after 120 s and carries on,
+  so two changes can run at once, each in its own tab.
+- **implement_change returns a summary, not the diff (2026-11-30).** A
+  31-file change came back as 66,000 characters (report plus a diff cut at
+  60,000), past Claude Code's 25,000-token cap on a tool result; Claude Code
+  saved it to a file, which the dev-mode team lead, with no file tools,
+  couldn't open, and it sent an explorer to read it. The user's call: keep the
+  main context free of what the sub-agents produce, as long as the summary
+  reaches the orchestrator. So the result is the implementer's report, git's
+  file-by-file list (facts to check the summary against) and the diff only up
+  to 6,000 characters; the reviewer reads every line, and `show_change` reads
+  any file's diff on demand. Every result is also cut at 48,000 characters,
+  and dev mode pins `MAX_MCP_OUTPUT_TOKENS` at Claude Code's default.
+- **The implementer's copy includes untracked files (2026-11-25).** A dev-mode
+  request to change the Dev mode icon failed: the file was untracked, and
+  `git stash create` carries only tracked edits, so the implementer's copy
+  lacked it. The base is now a commit of the whole working state built in a
+  temporary index (ignored files still excluded). The same run hit "No such
+  tool available: delegate": the brief named tools by their bare names, which
+  Claude Code exposes as `mcp__orchestrator-bob__<tool>`; the brief now uses
+  each CLI's exact names. And the dev-mode CLI had inherited the parent Claude
+  Code session's variables (the dev server was started from one), taking
+  itself for that session's child; panes now drop them.
+- **The orchestrator CLI is the team lead, and can't work alone.** Asked to
+  implement a task, Claude Code did it itself instead of delegating: a
+  coding CLI's own prompt and tools pull it that way, and the MCP server's
+  instructions didn't outweigh them. The user wants it explicit that the
+  orchestrator leads the team. So each CLI gets the team-lead brief
+  (`mcp/playbook.mjs`) in its system prompt and starts without its own file,
+  shell and sub-agent tools (including Codex's task-spawning `codex_tui`
+  server); the team's tools are its only way to act. The shared playbook now
+  opens with the same role statement, and says even a one-line change goes to
+  the implementer.
+- **The orchestrator applies approved changes (reverses "user applies").**
+  The user didn't want to apply changes by hand after the reviewer approved
+  them: the team lead should finish the job. So `apply_change` is a tool now,
+  for chat and dev mode alike. The safety moved from "only a person" to
+  "only what the reviewer approved": the server refuses a change with no
+  review, a verdict other than approve, a blocker, or any edit since the
+  approving review (each review records the worktree commit it saw). Applied
+  edits stay uncommitted, for the user to read and commit.
+- **The knowledge graph is the team's map, and every change keeps it true
+  (2026-11-24).** The orchestrator reads the graph's index first, then only the
+  pages a task touches, and names them in teammates' tasks; importing every page
+  would not scale (this repo's graph is about 70k tokens; sc-dev-docs graphs are
+  far larger). Bob roles use the pages as a map (the code wins); the implementer
+  updates the pages describing code it changes, and the reviewer checks them.
+  Each applied page update is highlighted in the knowledge graph, beside the
+  change's code diff, until the user approves it, one at a time or all at once.
+- **Gemini CLI dropped from the launcher.** It ignores a system settings file
+  in a folder root doesn't own, so it never had the team's tools; attaching
+  them otherwise means editing `~/.gemini`. The user uses Claude Code and
+  Codex.
 
 **Skills are Bob's, edited in place (2026-10-27).** The page shows what Bob
 itself loads and changes Bob's own per-skill setting, rather than keeping an
@@ -950,7 +1198,8 @@ completed task.
 - [ ] ICA: check whether streamed responses carry usage; enable
       `stream_options` if ICA accepts it
 - [x] ICA: single ICA API key; coding-agent keys compared and dropped
-- [ ] ICA in a deployed build needs a real server-side proxy, not Vite's
+- [x] ICA in a deployed build needs a real server-side proxy, not Vite's —
+      the `chat` function (untested against ICA from Supabase's network)
 - [x] Effort via ICA: `reasoning_effort` is honored — Extra high thinks longer
 - [ ] ICA budget endpoint for API keys — requested from the ICA team; wire the
       credit bars and free-model tags when it lands
@@ -992,6 +1241,46 @@ completed task.
 - [x] "Draft with AI" for skills, through the chat's selected model
       (2026-10-27) — verified against a stand-in model; not yet with a real one
 - [ ] Traces don't say when a role used a skill — Bob's stats don't report it
+- [x] **Dev mode** (2026-11-24) — terminals in the app, served by a host
+      process. The page, the launcher and the WebSocket were checked in
+      headless Chrome; the WebSocket refuses a foreign origin. With real Bob
+      and a stand-in MCP client, all of these ran in panes: parallel
+      explorers opening a second tab, a follow-up to the same agent, and
+      implement → review → discard
+- [x] ICA agent-key wiring for Claude Code, Codex and OpenCode, checked
+      against a stand-in gateway: right paths, bearer key, chosen model
+- [x] Usable-model filter and the toolbar model switch (2026-11-24), checked
+      against a stand-in gateway that lists GPT models and a Claude model
+      needing permission, with fake CLIs recording their launches: Claude
+      Code resumes by `--session-id`/`--resume`, Codex by its thread index.
+      Not yet tried with the user's real key
+- [ ] With real ICA keys: Claude Code over `/v1/messages`; whether ICA serves
+      `/v1/responses` (Codex needs it — it no longer speaks chat
+      completions); OpenCode over `/v1/chat/completions`
+- [ ] ICA model ids Claude Code doesn't recognize get a guessed context
+      window — see its "model-config" doc for gateways
+- [ ] `ica-edge` and `cline` keys: not wired. The user will use Claude Code
+      and Codex for now (2026-11-24); what ica-edge is for is unknown
+- [x] The knowledge graph pane (2026-11-24): shows the repo's knowledge graph
+      from its `overview.md` indexes; read-only; checked against this repo's
+      `docs/orchestrator/` and a sample sc-dev-docs layout
+- [x] Knowledge-graph lifecycle (2026-11-24): coverage on each round, update
+      records on apply, highlights with the code diff, approve one, page or
+      all; checked on a throwaway repo and in the reader. Not yet run through a
+      real Bob implementer
+- [ ] Highlights match by line text, so a line identical to an added one
+      elsewhere on the page also lights up
+- [x] Codex asking before each MCP tool call: the team server gets
+      `default_tools_approval_mode="approve"`; a team call ran without a
+      prompt in an interactive test
+- [x] Team-lead brief and no own tools (2026-11-24), checked with the real
+      Claude Code, Codex (interactive) and OpenCode against a stand-in
+      gateway that records the tools offered and the system prompt. Not yet
+      watched leading a real task end to end
+- [ ] OpenCode was installed without its install scripts (npm's
+      allow-scripts check). It runs
+- [ ] The pnpm lockfile pins Vite 8.0.x, which `pnpm audit` flags (7 high, in
+      Vite, PostCSS, nanoid and source-map-js); `node_modules` has 8.3.0
 - [ ] Server-run checks: the implementer can't run commands, so run a
       configured build/test command in the worktree after each round and hand
       the result to the reviewer
@@ -1020,9 +1309,14 @@ completed task.
 - [ ] **The fold is not built.** Every switch replays the whole thread verbatim
       — correct and lossless for short threads, but it will hit context limits.
       Implement verbatim-tail + summarized-head per Provider handoff.
-- [ ] Decide the Supabase key-storage fork (browser-fetched vs Edge Function
-      proxy) before wiring Google/Apple sign-in — it decides whether the
-      adapters stay client-side
+- [x] Decide the Supabase key-storage fork — Edge Function proxy, keys
+      write-only; sign-in is email code, GitHub, Google (2026-11-30)
+- [x] Supabase project `boborchestrator` set up (2026-11-30): table pushed,
+      `CREDENTIALS_KEY` set, both functions deployed and answering, Auth URLs
+      and 6-digit codes, code templates (free tier allows templates only with
+      custom SMTP), Resend test sender, GitHub provider
+- [ ] Verify a domain in Resend so codes reach addresses other than the
+      Resend account's; optionally add Google sign-in
 - [ ] Re-validate stored keys on load — verification happens at connect time,
       so a key revoked or drained afterwards still fails at prompt time
 - [ ] Live usage/quota on Dashboard — figures there are still placeholder

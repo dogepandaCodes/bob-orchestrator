@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PROVIDERS, type ProviderId } from "../lib/themes";
 import type { KeyMap } from "../lib/keys";
-import { connectViaIca, gatewayProblem, icaServerOf, proxiedBase, type IcaConnection } from "../lib/ica";
-import { primeModelCache } from "../lib/useChat";
+import { chatModelsBase, connectViaIca, gatewayProblem, icaServerOf, type IcaConnection } from "../lib/ica";
 import { ProviderBadge } from "./Logos";
 
 const ALL: ProviderId[] = ["claude", "chatgpt", "gemini"];
@@ -20,7 +19,8 @@ export function IcaConnectModal({
 }: {
   keys: KeyMap;
   onClose: () => void;
-  onConnect: (result: IcaConnection) => void;
+  /** Saves the checked key to the account for every provider it serves. */
+  onConnect: (result: IcaConnection) => Promise<void>;
 }) {
   const [icaKey, setIcaKey] = useState("");
   const [gateway, setGateway] = useState("");
@@ -32,7 +32,7 @@ export function IcaConnectModal({
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // Direct connections this will replace — named up front, not after the fact.
-  const replaced = ALL.filter((id) => keys[id]?.key && keys[id]?.via !== "ica");
+  const replaced = ALL.filter((id) => keys[id] && keys[id]?.via !== "ica");
   const problem = gatewayProblem(gateway);
   const canSubmit = !verifying && !problem && icaKey.trim().length >= 8;
 
@@ -44,12 +44,9 @@ export function IcaConnectModal({
     abortRef.current = ctl;
     try {
       const result = await connectViaIca(icaKey, gateway, ctl.signal);
-      for (const id of Object.keys(result.catalogs) as ProviderId[]) {
-        const cred = result.keys[id];
-        const models = result.catalogs[id];
-        if (cred && models) primeModelCache(id, cred.key, models);
-      }
-      onConnect(result);
+      await onConnect(result);
+      // Saved: the page has no further use for the key.
+      setIcaKey("");
       setDone(result);
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") return;
@@ -86,7 +83,7 @@ export function IcaConnectModal({
           <>
             <h2 className="text-[17px] font-semibold" style={{ color: "var(--fg)" }}>Connected via ICA</h2>
             <p className="text-[11.5px] mt-1 mono" style={{ color: "var(--muted)" }}>
-              {icaServerOf(proxiedBase(done.gateway))} · {done.gateway.replace(/^https:\/\//, "")}
+              {icaServerOf(chatModelsBase(done.gateway))} · {done.gateway.replace(/^https:\/\//, "")}
             </p>
             <div className="mt-3 flex flex-col gap-2">
               {(Object.keys(done.catalogs) as ProviderId[]).map((id) => (

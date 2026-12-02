@@ -21,7 +21,7 @@ export function SignOutModal({
           Sign out?
         </h2>
         <p className="text-[13px] mt-1.5 mb-6" style={{ color: "var(--muted)" }}>
-          Are you sure you want to sign out? Your sessions stay saved to your account.
+          Your API keys stay saved to your account. Sign in again to chat with them.
         </p>
         <div className="flex gap-2">
           <button

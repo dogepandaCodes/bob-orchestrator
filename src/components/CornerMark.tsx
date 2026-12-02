@@ -18,10 +18,9 @@ export function CornerMark({
         opacity: 0.15,
         color: "var(--accent)",
         animation: "spin-slow 60s linear infinite",
-        filter: active === "chatgpt" && dark ? "invert(1)" : undefined,
       }}
     >
-      <ProviderMark id={active} size={150} />
+      <ProviderMark id={active} size={150} dark={dark} />
     </div>
   );
 }

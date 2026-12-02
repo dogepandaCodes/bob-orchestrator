@@ -1,0 +1,98 @@
+<!-- title: Orchestrator CLIs -->
+<!-- keywords: Claude Code, Codex, OpenCode, team-lead brief, MCP config -->
+<!-- summary: How each orchestrator CLI is started as team lead, with the team's tools and without its own. -->
+# Orchestrator CLIs
+
+The top pane runs one CLI from the chosen repo. It gets the team's MCP server and the team-lead
+brief, and its own file, shell and sub-agent tools are turned off, so the team's tools are its
+only way to act. The user's own CLI configuration is not edited.
+
+## CLIs
+
+| Id | Program | Sign-in | ICA agent key name |
+|---|---|---|---|
+| `claude` | `claude` | ICA key or own account | `claude-code` |
+| `codex` | `codex` | ICA key or own account | `codex` |
+| `opencode` | `opencode` | ICA key only | `opencode` |
+
+A CLI counts as installed when its program exists in a `PATH` folder.
+
+## How each starts
+
+The brief names the team's tools as the CLI shows them to its model: `mcp__orchestrator-bob__<tool>`
+for Claude Code, `orchestrator-bob_<tool>` for OpenCode, the plain name for Codex. Every pane
+drops variables a parent agent session would hand down (`CLAUDECODE`, `CLAUDE_PID`,
+`CLAUDE_EFFORT`, `CLAUDE_AGENT_SDK_<name>` and `CLAUDE_CODE_<name>` other than `USE_`, `MAX_` and
+`DISABLE_` settings), so a CLI never takes itself for another session's child.
+
+| CLI | Team server | Brief | Own tools |
+|---|---|---|---|
+| Claude Code | `--mcp-config <file>` `--strict-mcp-config`, `--allowedTools mcp__orchestrator-bob` | `--append-system-prompt` | `--tools ""` |
+| Codex | `-c mcp_servers.orchestrator-bob.<key>=...`, with `tool_timeout_sec`, `startup_timeout_sec=30`, `default_tools_approval_mode="approve"` | `-c developer_instructions=...` | `features.shell_tool`, `unified_exec`, `multi_agent`, `computer_use`, `browser_use` set `false`; the `codex_tui` server disabled; `sandbox_mode="read-only"` |
+| OpenCode | Its own config file through `OPENCODE_CONFIG` | `instructions` naming a brief file | `tools` off for files, shell, web and sub-agents; `permission` denies `edit`, `bash`, `webfetch` |
+
+Codex runs in its alternate screen (its welcome animation needs it) and the page translates the wheel.
+
+The MCP server copy is `node` running the server with `ORCHESTRATOR_REPO` (the session's repo),
+`ORCHESTRATOR_TEAM` (the host's socket) and `ORCHESTRATOR_SESSION` (the id of the conversation's
+history record, see [session history](session-history.md)); `ORCHESTRATOR_HOME` goes along when
+the host has it set. All three CLIs get the same variables in their configs, rewritten on every
+start. Tool calls may take a day
+(`MCP_TOOL_TIMEOUT` for Claude Code, `tool_timeout_sec` for Codex, the server `timeout` for
+OpenCode): a number standing in for none, since role runs have no limit. Claude Code also gets
+`MAX_MCP_OUTPUT_TOKENS=25000`, its own default, pinned so a lower limit from its settings service
+can't undercut the server's cut of each result. Config files are written to
+`~/.orchestrator/hacker/cli` and hold no key. Claude Code also gets `--settings claude-settings.json`,
+whose status-line command saves Claude Code's count of its context window for the
+[context meter](context-meter.md) (it draws no status line), and whose `theme: "auto"` makes it
+pick light or dark from the background the terminal reports, which follows the app.
+
+The orchestrator's pane is made at the size the page last reported for it, 100 by 30 before any.
+A first start in a session announces the pane to the page, then waits up to 1.5 seconds for the
+page's first size of it, and starts the CLI at that size, so its first screen is drawn at the
+page's size. With no page answering, it starts at the size the pane was made at. A restart after
+an exit, or a model switch, starts at once at the pane's current size. A start that finds its session closed or replaced while it waits does nothing.
+
+## ICA sign-in
+
+| CLI | Configured with |
+|---|---|
+| Claude Code | `ANTHROPIC_BASE_URL` (gateway root), `ANTHROPIC_AUTH_TOKEN` (the key), `ANTHROPIC_MODEL`, the `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` variables |
+| Codex | A `model_providers.ica` provider: `base_url` `<root>/v1`, `env_key` `ICA_AGENT_KEY`, `wire_api` `responses`; `model_provider` and `model` |
+| OpenCode | Provider `ica` on `@ai-sdk/openai-compatible`, `baseURL` `<root>/v1`, `apiKey` `{env:ICA_AGENT_KEY}`, every usable model listed |
+
+The gateway root is the ICA server URL without a trailing `/v1`, and must be `https` on
+`ibm.com` or a subdomain. The key reaches the CLI only as an environment variable.
+
+## Model and effort
+
+| CLI | Model | Effort, both sign-ins |
+|---|---|---|
+| Claude Code | ICA: the environment variables above. Own account: `--model <id>`, always | `--effort <level>` |
+| Codex | `-c model=<id>`, with ICA or with the own account | `-c model_reasoning_effort=<level>` |
+| OpenCode | ICA only, from its config file | none |
+
+Each value is checked against the model lists first, passed as its own argument, and quoted for
+TOML when it goes in a `-c` override. See [models](models.md) and [effort levels](effort.md).
+
+## Conversation on restart
+
+| CLI | First start | Model or effort switch |
+|---|---|---|
+| Claude Code | `--session-id <new uuid>` | `--resume <uuid>` if that conversation file exists |
+| Codex | Plain start | `codex resume <id>` with the thread found in Codex's own state database: this repo, provider `ica` (`openai` with the own account), created since the CLI started |
+| OpenCode | Plain start | `--continue` once something was typed |
+
+When the CLI exits, Enter in its pane starts a new conversation, in a resumed session too. A CLI of a closed session that exits late writes nothing into a newer session's pane.
+
+A past conversation reopened from the history starts the same way as a model switch: Claude Code
+with `--resume <uuid>`, Codex with `codex resume <thread id>` using the id the record holds.
+OpenCode's conversations can't be resumed. See [session history](session-history.md).
+
+## See Also
+
+- [models, usable, switching](models.md) -- which model each start uses
+- [effort levels, per model](effort.md) -- which levels each start can set
+- [team tools, playbook](../team-tools/playbook.md) -- the brief's content
+- [terminal host, session](terminal-host.md) -- where the CLI runs
+- [session history, resume](session-history.md) -- the record a conversation leaves and how it is reopened

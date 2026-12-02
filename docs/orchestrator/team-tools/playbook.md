@@ -1,0 +1,80 @@
+<!-- title: Orchestrator Playbook and Team-Lead Brief -->
+<!-- keywords: playbook, team lead, instructions, system prompt, leadBrief -->
+<!-- summary: The rules every orchestrator model gets, the dev-mode team-lead brief, and where each is delivered. -->
+# Orchestrator Playbook and Team-Lead Brief
+
+## Playbook
+
+One block of rules for every orchestrator model:
+
+- It is the team lead: it plans, hands each piece to the right teammate, reconciles the results
+  and answers the user; explorers and a verifier read code, an implementer changes it, a
+  reviewer checks it.
+- Work starts from the repo's knowledge graph: `read_knowledge` for the index, then the pages
+  the request touches, whose paths go into each teammate's task. The code wins where they
+  disagree.
+- Route questions go to `list_endpoints`, `search_endpoints` and `diff_route` first.
+- Code questions are split into independent parts, one `delegate` explorer call each, in the same
+  turn.
+- A finding that decides the next step, or two answers that disagree, go to the verifier.
+- Changes go through `implement_change` then `review_change`, even a one-line change, revised
+  until approved, with no limit on rounds; only an issue that survives two revisions unchanged is
+  taken back to the user.
+- `implement_change` returns the implementer's summary and git's list of changed files, with
+  the diff only when short: the lead checks the summary against the list and its plan, leaves the
+  line-by-line reading to the reviewer, and reads a file's diff with `show_change` when it needs
+  the code itself (a detail the user asks about, implementer and reviewer disagreeing).
+- The implementer is told which graph pages describe the code it changes, and updates them in
+  the same change; the server reports coverage and the reviewer checks it.
+- An approved change is applied with `apply_change`; it is called applied only after that
+  succeeds, and each graph page it updated is highlighted for the user. A change that no longer
+  applies cleanly is reported to the user, who can merge it by hand from the app.
+- Teammates read only inside the repository or worktree; anything else on the machine they need
+  (an installed package, another checkout) goes in that call's `read_outside`.
+- A teammate that reaches its turn limit keeps its work and is continued, not restarted: the
+  same `change_id` for the implementer or reviewer, or `follow_up` for `delegate`.
+- Answers cite `file:line`; a citation the server marked as not holding up is not evidence.
+
+| Delivered as | To |
+|---|---|
+| `instructions` in the `initialize` answer | Any MCP client, such as Claude Code |
+| `instructions` in `orchestrator/status` | The web app, which puts it in the chat's system prompt |
+
+## Team-lead brief
+
+Dev mode adds a longer brief to the orchestrator CLI's own system prompt, naming the repo:
+
+- It is the team lead, not a solo developer, and never does the team's work itself.
+- It names each teammate and that teammate's tool, and says up to three explorers work at once.
+- Seven steps: plan (starting with `read_knowledge`), find out (parallel explorers, given the
+  relevant pages), settle doubts (verifier), change (implementer, even one line, with the pages
+  to update), review until approved, apply, report with citations.
+- It has no file, shell or editing tools by design, must not ask the user to do the work, must
+  not paste code for the user, and says so if `implement_change` is missing (not a git repo).
+- Plain conversation is answered directly.
+
+`leadBrief` rewrites each team tool name to the name the CLI shows its model, such as
+`mcp__orchestrator-bob__delegate` for Claude Code, so the brief never names a tool the model
+cannot call.
+
+How each CLI receives it, and which of its own tools are removed, is in
+[dev mode, CLIs](../dev-mode/clis.md).
+
+## Implementer knowledge note
+
+For a repository with a knowledge graph, the first round's prompt to the implementer adds
+`implementerKnowledgeNote`:
+
+- Update the pages that describe the code you change, in the same change.
+- Use the chunk table in `master_doc_plan.md` to find the folder, and that folder's `overview.md`
+  to find the page.
+- Follow the page format: three header comments, ASCII only, at most 100 lines, a `## See Also`
+  section, and a new page listed in its folder's `overview.md`.
+- Leave an unrelated wrong page alone and mention it in `open_questions`.
+
+## See Also
+
+- [read knowledge, index](read-knowledge.md) -- the graph the plan starts from
+- [change tools, apply](change-tools.md) -- the change cycle the playbook describes
+- [chat, system prompt](../chat/overview.md) -- where the web app uses the playbook
+- [dev mode, CLIs](../dev-mode/clis.md) -- where the brief goes

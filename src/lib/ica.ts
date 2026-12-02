@@ -15,10 +15,9 @@ import type { KeyMap } from "./keys";
  * used. See "ICA gateway" in context/CLAUDE.md.
  *
  * The base URL depends on the ICA server a user is on, so it is entered as-is;
- * the server is recognised from the URL. ICA sends access-control-allow-origin
- * only to IBM domains, so requests go through the dev server's `/ica-gw`
- * forwarder (vite.config.ts), which accepts only https://*.ibm.com — `vite dev`
- * only.
+ * the server is recognised from the URL. Like every provider request, ICA's go
+ * through the app's server (supabase/functions), which holds the key and
+ * accepts only https gateways under ibm.com.
  */
 /**
  * Known servers — used only to name a connection. Links are never looked up
@@ -44,7 +43,7 @@ export function normalizeGateway(url: string): string {
   return ICA_SERVERS.find((s) => new URL(s.url).origin === base)?.url ?? base;
 }
 
-/** Mirrors the dev proxy's rule, so a bad URL fails here with a clear reason. */
+/** Mirrors the app server's rule, so a bad URL fails here with a clear reason. */
 export function gatewayProblem(url: string): string | null {
   let parsed: URL;
   try {
@@ -58,9 +57,19 @@ export function gatewayProblem(url: string): string | null {
   return null;
 }
 
-/** The same-origin path the browser actually calls for a given gateway. */
-export function proxiedBase(gateway: string): string {
-  return `/ica-gw/${encodeURIComponent(normalizeGateway(gateway))}/chat-models`;
+/** The base the requests go to: the gateway's OpenAI-compatible chat API. */
+export function chatModelsBase(gateway: string): string {
+  return `${normalizeGateway(gateway)}/chat-models`;
+}
+
+/** The gateway a saved ICA connection points at, without its `/chat-models` path. */
+function gatewayOf(baseUrl?: string): URL | null {
+  if (!baseUrl) return null;
+  try {
+    return new URL(normalizeGateway(baseUrl));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -74,24 +83,19 @@ export function proxiedBase(gateway: string): string {
  *     → https://nextgen-beta.ica.ibm.com/ica/settings/usage    (same rule)
  */
 export function icaUsageLink(baseUrl?: string): string | null {
-  const m = baseUrl?.match(/^\/ica-gw\/([^/]+)/);
-  if (!m) return null;
-  try {
-    const api = new URL(decodeURIComponent(m[1]));
-    const host = api.hostname.replace(/^api\./, "");
-    const prefix = api.pathname.replace(/\/+$/, "").replace(/\/v1$/, "");
-    return `https://${host}${prefix}/settings/usage`;
-  } catch {
-    return null;
-  }
+  const api = gatewayOf(baseUrl);
+  if (!api) return null;
+  const host = api.hostname.replace(/^api\./, "");
+  const prefix = api.pathname.replace(/\/+$/, "").replace(/\/v1$/, "");
+  return `https://${host}${prefix}/settings/usage`;
 }
 
 /** Which server a stored ICA credential points at, for display. */
 export function icaServerOf(baseUrl?: string): string | null {
-  const m = baseUrl?.match(/^\/ica-gw\/([^/]+)/);
-  if (!m) return null;
-  const url = decodeURIComponent(m[1]);
-  return ICA_SERVERS.find((s) => s.url === url)?.label ?? new URL(url).host;
+  const api = gatewayOf(baseUrl);
+  if (!api) return null;
+  const url = api.href.replace(/\/+$/, "");
+  return ICA_SERVERS.find((s) => s.url === url)?.label ?? api.host;
 }
 
 const SERVED: ProviderId[] = ["claude", "chatgpt", "gemini"];
@@ -119,7 +123,7 @@ export async function connectViaIca(
 ): Promise<IcaConnection> {
   const problem = gatewayProblem(gateway);
   if (problem) throw new Error(problem);
-  const cred: Credential = { key: icaKey.trim(), baseUrl: proxiedBase(gateway), wire: "openai", via: "ica" };
+  const cred: Credential = { key: icaKey.trim(), baseUrl: chatModelsBase(gateway), wire: "openai", via: "ica" };
 
   let catalog: ModelOption[];
   try {
@@ -129,7 +133,7 @@ export async function connectViaIca(
     const msg = (e instanceof Error ? e.message : String(e)).replace(/^OpenAI\b/, "ICA");
     if (/\b404\b/.test(msg)) {
       throw new Error(
-        "Nothing found at that gateway. It should end in /v1 (Global) or /ica/v1 (Global beta) — and the app must be running under the dev server, which does the forwarding.",
+        "Nothing found at that gateway. It should end in /v1 (Global) or /ica/v1 (Global beta).",
       );
     }
     // Coding-agent keys are the likeliest wrong paste; they fail with this.

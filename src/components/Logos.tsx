@@ -4,6 +4,8 @@ import chatgptLogo from "../imports/5D20DB55-C86E-420F-825C-6635CA307A8C_4_5005_
 interface MarkProps {
   size?: number;
   className?: string;
+  /** Dark surface behind the mark. Only the ChatGPT mark reads it. */
+  dark?: boolean;
 }
 
 // Anthropic / Claude — radial burst mark
@@ -44,7 +46,11 @@ export function ClaudeMark({ size = 24, className }: MarkProps) {
 
 // OpenAI / ChatGPT — user-provided logo asset. The source PNG carries padding,
 // so we scale it up inside a clipped box to crop the surrounding whitespace.
-export function ChatGPTMark({ size = 24, className }: MarkProps) {
+// The asset is an opaque JPEG, a black knot on white. Blending drops the box:
+// in dark mode it is inverted (white knot on black) and screened, so the black
+// vanishes; in light mode it is multiplied, so the white vanishes. The blend
+// reads the surface behind the mark, so no ancestor may isolate it.
+export function ChatGPTMark({ size = 24, className, dark = false }: MarkProps) {
   return (
     <span
       className={className}
@@ -70,6 +76,8 @@ export function ChatGPTMark({ size = 24, className }: MarkProps) {
           display: "block",
           userSelect: "none",
           pointerEvents: "none",
+          filter: dark ? "invert(1)" : undefined,
+          mixBlendMode: dark ? "screen" : "multiply",
         }}
       />
     </span>
@@ -105,13 +113,15 @@ export function ProviderMark({
   id,
   size,
   className,
+  dark,
 }: {
   id: ProviderId;
   size?: number;
   className?: string;
+  dark?: boolean;
 }) {
   if (id === "claude") return <ClaudeMark size={size} className={className} />;
-  if (id === "chatgpt") return <ChatGPTMark size={size} className={className} />;
+  if (id === "chatgpt") return <ChatGPTMark size={size} className={className} dark={dark} />;
   return <GeminiMark size={size} className={className} />;
 }
 

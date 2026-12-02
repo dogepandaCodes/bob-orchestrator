@@ -22,17 +22,22 @@ export function AccountDial({
   onAdd: () => void;
 }) {
   const startX = useRef<number | null>(null);
+  // Index of the badge the pointer went down on; a drag steps from it.
+  const pressedIdx = useRef(-1);
+  // Set once the pointer has moved past the click threshold.
+  const dragged = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<ProviderId | null>(null);
   const [tick, setTick] = useState<ProviderId | null>(null);
 
-  const idx = connected.indexOf(active);
-
   function move(clientX: number) {
     if (locked || startX.current === null) return;
     const step = 44;
-    const delta = Math.round((clientX - startX.current) / step);
-    let next = idx + delta;
+    const dx = clientX - startX.current;
+    // Under the threshold this is still a click: preview stays on the pressed badge.
+    if (!dragged.current && Math.abs(dx) <= 6) return;
+    dragged.current = true;
+    let next = pressedIdx.current + Math.round(dx / step);
     next = Math.max(0, Math.min(connected.length - 1, next));
     const target = connected[next];
     if (target !== preview) {
@@ -42,13 +47,19 @@ export function AccountDial({
     }
   }
 
+  function reset() {
+    startX.current = null;
+    pressedIdx.current = -1;
+    dragged.current = false;
+    setDragging(false);
+    setPreview(null);
+  }
+
   // Commit happens here for both a click and a drag — a separate onClick would
   // double-fire with this on a plain click, scheduling two transitions.
   function end() {
     if (!locked && preview && preview !== active) onSwitch(preview);
-    startX.current = null;
-    setDragging(false);
-    setPreview(null);
+    reset();
   }
 
   return (
@@ -72,22 +83,26 @@ export function AccountDial({
             onPointerDown={(e) => {
               if (locked) return;
               startX.current = e.clientX;
+              pressedIdx.current = connected.indexOf(id);
+              dragged.current = false;
               setDragging(true);
               setPreview(id);
-              (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+              e.currentTarget.setPointerCapture?.(e.pointerId);
             }}
             onPointerMove={(e) => dragging && move(e.clientX)}
             onPointerUp={end}
+            // An aborted gesture (touch cancelled, capture lost) switches nothing.
+            onPointerCancel={reset}
+            onLostPointerCapture={reset}
             // Sized to the badge and laid out as flex: left to inline layout, the
             // button took its height from the text line, and ChatGPT's image mark
             // sits on that line differently from the SVG marks — its button came
             // out 34x37, so the drag ring drawn around it was an oval.
-            className="relative w-[34px] h-[34px] shrink-0 inline-flex items-center justify-center rounded-full transition-all"
+            className="relative w-[34px] h-[34px] shrink-0 inline-flex items-center justify-center rounded-full transition-all touch-none"
             style={{
               transform: dragging && isActive && !locked ? "scale(1.12)" : "scale(1)",
               opacity: locked && !isBusy ? 0.35 : 1,
               cursor: locked ? "not-allowed" : "pointer",
-              pointerEvents: locked ? "none" : undefined,
             }}
           >
             <span

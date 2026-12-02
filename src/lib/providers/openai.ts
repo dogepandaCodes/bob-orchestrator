@@ -1,6 +1,5 @@
 import {
   apiError,
-  endpoint,
   byNewest,
   networkError,
   readSSE,
@@ -10,15 +9,7 @@ import {
   type ToolCall,
   type ToolRound,
 } from "./types";
-
-const BASE = "https://api.openai.com/v1";
-
-function headers(key: string): Record<string, string> {
-  return {
-    "content-type": "application/json",
-    Authorization: `Bearer ${key}`,
-  };
-}
+import { send } from "./transport";
 
 type WireMessage = {
   role: string;
@@ -87,7 +78,7 @@ export const openai: Adapter = {
   async listModels(cred, signal) {
     let res: Response;
     try {
-      res = await fetch(`${endpoint(cred, BASE)}/models`, { headers: headers(cred.key), signal });
+      res = await send(cred, "openai", "/models", { signal });
     } catch (e) {
       throw networkError("OpenAI", e);
     }
@@ -123,10 +114,8 @@ export const openai: Adapter = {
   async stream({ cred, model, messages, system, effort, onText, onUsage, onModel, tools, rounds, signal }) {
     let res: Response;
     try {
-      res = await fetch(`${endpoint(cred, BASE)}/chat/completions`, {
-        method: "POST",
-        headers: headers(cred.key),
-        body: JSON.stringify({
+      res = await send(cred, "openai", "/chat/completions", {
+        body: {
           model,
           stream: true,
           // Usage is omitted from OpenAI's streamed responses unless asked for.
@@ -145,7 +134,7 @@ export const openai: Adapter = {
               }
             : {}),
           messages: toOpenAI(messages, system, rounds),
-        }),
+        },
         signal,
       });
     } catch (e) {

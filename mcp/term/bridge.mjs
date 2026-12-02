@@ -1,0 +1,48 @@
+import { icaEfforts, installedClis, ownModels } from "./clis.mjs";
+import { ensureHost, hostHealth, hostRequest, pipeUpgrade } from "./client.mjs";
+
+/**
+ * Dev mode for the dev server's /bob-api routes (vite.config.ts): status,
+ * open, close, and the orchestrator's model and effort. The terminals themselves
+ * reach the page over the WebSocket that pipeUpgrade hands to the host.
+ */
+export { pipeUpgrade };
+
+export async function hackerStatus() {
+  const clis = Object.fromEntries(
+    Object.entries(installedClis()).map(([id, c]) => [
+      id,
+      {
+        name: c.name,
+        installed: c.installed,
+        install: c.install,
+        auth: c.auth,
+        agentKey: c.agentKey,
+        // What the launcher offers before a session exists: the models this CLI has with its
+        // own account, and the effort levels a key's models generally take.
+        own: ownModels(id),
+        icaEfforts: icaEfforts(id),
+      },
+    ]),
+  );
+  const health = await hostHealth();
+  const session = health?.session ? await hostRequest("GET", "/session").catch(() => ({ open: false })) : { open: false };
+  return { clis, session };
+}
+
+/** `resume`: the id of a dev-mode conversation record to reopen instead of starting a new conversation. */
+export async function openHacker(repo, { cli, auth, appearance, resume }) {
+  await ensureHost();
+  // An ICA key is checked first, with a one-token request per model it lists.
+  return hostRequest("POST", "/session/open", { repo, cli, auth, appearance, resume }, { timeout: 120_000 });
+}
+
+export async function closeHacker() {
+  if (!(await hostHealth())) return { open: false };
+  return hostRequest("POST", "/session/close", {});
+}
+
+export async function setHackerModel({ model, effort }) {
+  if (!(await hostHealth())) throw new Error("Dev mode is off.");
+  return hostRequest("POST", "/session/model", { model, effort }, { timeout: 30_000 });
+}

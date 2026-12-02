@@ -75,65 +75,6 @@ export function barColor(pct: number): string {
   return "#3aa676";
 }
 
-export interface Session {
-  id: string;
-  title: string;
-  summary: string;
-  when: string;
-  messages: number;
-  bobCalls: number;
-  bobTokens: string;
-  trail: ProviderId[]; // oldest -> most recent
-  pending?: boolean;
-}
-
-export const SESSIONS: Session[] = [
-  {
-    id: "s1",
-    title: "Migrate /api/login contract to v3",
-    summary:
-      "Traced the old login endpoint through Bob, diffed the request shape, and rewrote the AI Tools 3.0 form to send the new token field. Confirmed error codes match.",
-    when: "12m ago",
-    messages: 24,
-    bobCalls: 6,
-    bobTokens: "4.2k",
-    trail: ["chatgpt", "claude"],
-  },
-  {
-    id: "s2",
-    title: "Audit unused endpoints before launch",
-    summary:
-      "Listed every route with list_endpoints, cross-checked calling components, and flagged three dead handlers safe to remove.",
-    when: "3h ago",
-    messages: 41,
-    bobCalls: 11,
-    bobTokens: "9.8k",
-    trail: ["claude", "gemini", "claude"],
-  },
-  {
-    id: "s3",
-    title: "Why is /checkout returning 419?",
-    summary:
-      "Bob pulled the endpoint contract; the CSRF token header was renamed upstream. Patched the interceptor and verified.",
-    when: "Yesterday",
-    messages: 12,
-    bobCalls: 3,
-    bobTokens: "1.9k",
-    trail: ["gemini"],
-  },
-  {
-    id: "s4",
-    title: "Where does the settings drawer state live?",
-    summary: "",
-    when: "2d ago",
-    messages: 5,
-    bobCalls: 2,
-    bobTokens: "0.8k",
-    trail: ["claude"],
-    pending: true,
-  },
-];
-
 export interface Trace {
   tool: string;
   result: string;
@@ -147,41 +88,6 @@ export interface Msg {
   // reflects it — the theme stays on the session's most recent provider.
   provider?: ProviderId;
 }
-
-// Per-session conversations, keyed by session id. Falls back to the default
-// working thread when a session has no stored transcript yet.
-export function getSessionThread(s: Session): Msg[] {
-  return SESSION_THREADS[s.id] ?? THREAD;
-}
-
-const SESSION_THREADS: Record<string, Msg[]> = {
-  s2: [
-    { role: "user", text: "Before launch, which endpoints are dead? I don't want to ship handlers nothing calls." },
-    {
-      role: "assistant",
-      provider: "gemini",
-      text: "Let me have Bob enumerate every route and its callers.",
-      trace: { tool: "Bob · list_endpoints()", result: "38 routes · 3 with zero callers" },
-    },
-    {
-      role: "assistant",
-      provider: "claude",
-      text: "Three handlers have no callers: `GET /legacy/ping`, `POST /v1/export`, and `GET /debug/state`. All safe to remove — none are referenced by any component or test.",
-    },
-  ],
-  s3: [
-    { role: "user", text: "/checkout is returning 419 in prod but works locally. What changed?" },
-    {
-      role: "assistant",
-      text: "419 is usually a stale CSRF token. Let me pull the contract.",
-      trace: { tool: "Bob · get_endpoint_contract(/checkout)", result: "requires header X-CSRF-Token (renamed from X-XSRF)" },
-    },
-    {
-      role: "assistant",
-      text: "The header was renamed upstream from `X-XSRF` to `X-CSRF-Token`. Your interceptor is still sending the old name, so the server rejects it. Update the header key and the 419 clears.",
-    },
-  ],
-};
 
 export const THREAD: Msg[] = [
   {

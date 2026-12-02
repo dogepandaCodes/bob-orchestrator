@@ -1,0 +1,202 @@
+import http from "node:http";
+import net from "node:net";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, openSync, readFileSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * Talking to dev mode's terminal host (mcp/term/host.mjs) over its Unix
+ * socket — from the dev server (the page's routes and WebSocket) and from the
+ * MCP server under the orchestrator's CLI (role runs).
+ */
+const HERE = dirname(fileURLToPath(import.meta.url));
+const HOST_SCRIPT = join(HERE, "host.mjs");
+const HOME = process.env.ORCHESTRATOR_HOME || join(homedir(), ".orchestrator");
+export const HACKER_HOME = join(HOME, "hacker");
+/** Short on purpose: a Unix socket's path must fit in 104 bytes on macOS. */
+export const SOCK = join(HOME, "term.sock");
+
+/** A hash of the code the host runs, so a stale host is replaced when nothing is open in it. */
+export function codeVersion() {
+  const h = createHash("sha1");
+  const files = [...readdirSync(HERE).filter((f) => f.endsWith(".mjs")).map((f) => join(HERE, f))];
+  for (const f of ["bob.mjs", "bobstore.mjs", "devsessions.mjs", "outside.mjs", "playbook.mjs", "progress.mjs", "roles.mjs", "settings.mjs"]) files.push(join(HERE, "..", f));
+  for (const f of files.sort()) {
+    try {
+      h.update(readFileSync(f));
+    } catch {
+      // missing file: still a version
+    }
+  }
+  return h.digest("hex").slice(0, 12);
+}
+
+/** One JSON request to the host. Aborting `signal` closes it, which cancels a role run. */
+export function hostRequest(method, path, body, { signal, timeout = 20_000, socket = SOCK } = {}) {
+  return new Promise((done, fail) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = http.request(
+      { socketPath: socket, path, method, headers: payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {} },
+      (res) => {
+        let raw = "";
+        res.setEncoding("utf8");
+        res.on("data", (c) => (raw += c));
+        res.on("end", () => {
+          let parsed = null;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            // fall through
+          }
+          if (res.statusCode >= 400) return fail(Object.assign(new Error(parsed?.error ?? `Terminal host ${res.statusCode}`), { status: res.statusCode }));
+          done(parsed);
+        });
+      },
+    );
+    const timer = timeout ? setTimeout(() => req.destroy(new Error(`The terminal host didn't answer ${path} in ${timeout / 1000} s.`)), timeout) : null;
+    const onAbort = () => req.destroy(Object.assign(new Error("Cancelled"), { name: "AbortError" }));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    req.on("error", (e) => fail(e));
+    req.on("close", () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    });
+    req.end(payload);
+  });
+}
+
+/**
+ * A request the host answers as a stream of JSON lines (see /team/run):
+ * each { status } line goes to `onStatus`; resolves with the { result } line.
+ * The host writes a line at least every 30 s, so `idle` without one means it
+ * is gone or wedged, and the request fails rather than waiting for ever.
+ */
+export function hostStream(path, body, { signal, socket = SOCK, onStatus = () => {}, idle = 120_000 } = {}) {
+  return new Promise((done, fail) => {
+    const payload = JSON.stringify(body);
+    let result;
+    let timer = null;
+    const req = http.request(
+      {
+        socketPath: socket,
+        path,
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(payload), accept: "application/x-ndjson" },
+      },
+      (res) => {
+        let buf = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          arm();
+          buf += chunk;
+          let nl;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const text = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!text) continue;
+            let msg;
+            try {
+              msg = JSON.parse(text);
+            } catch {
+              continue;
+            }
+            if (typeof msg.status === "string") onStatus(msg.status);
+            if ("result" in msg) result = msg.result;
+          }
+        });
+        res.on("end", () => {
+          if (res.statusCode >= 400) return fail(new Error(`Terminal host ${res.statusCode}`));
+          // A host older than the stream answers with one plain JSON body.
+          if (result === undefined) {
+            try {
+              result = JSON.parse(buf);
+            } catch {
+              return fail(new Error(`The terminal host's answer to ${path} ended before its result.`));
+            }
+          }
+          done(result);
+        });
+        res.on("error", fail);
+      },
+    );
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => req.destroy(new Error(`The terminal host went quiet on ${path} for ${idle / 1000} s.`)), idle);
+    };
+    const onAbort = () => req.destroy(Object.assign(new Error("Cancelled"), { name: "AbortError" }));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    req.on("error", fail);
+    req.on("close", () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    });
+    arm();
+    req.end(payload);
+  });
+}
+
+export const hostHealth = () => hostRequest("GET", "/health", undefined, { timeout: 3000 }).catch(() => null);
+
+/**
+ * The host, started if it isn't running. A host running older code is
+ * replaced — but only when nothing is open in it, so a session survives edits.
+ *
+ * One start at a time: opening dev mode asks for the host twice at once
+ * (the open request, and the page's WebSocket), and two starts once left two
+ * hosts running, one of them unreachable with a session of its own.
+ */
+let starting = null;
+export function ensureHost() {
+  starting ??= startHost().finally(() => {
+    starting = null;
+  });
+  return starting;
+}
+
+async function startHost() {
+  const want = codeVersion();
+  const health = await hostHealth();
+  if (health && (health.version === want || health.session)) return health;
+  if (health) {
+    await hostRequest("POST", "/shutdown", {}).catch(() => {});
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  mkdirSync(HACKER_HOME, { recursive: true });
+  const logFd = openSync(join(HACKER_HOME, "host.log"), "a");
+  // Detached: the terminals outlive a dev-server restart.
+  spawn(process.execPath, [HOST_SCRIPT], { detached: true, stdio: ["ignore", logFd, logFd], env: process.env }).unref();
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const h = await hostHealth();
+    if (h) return h;
+  }
+  throw new Error(`The terminal host didn't start — see ${join(HACKER_HOME, "host.log")}.`);
+}
+
+/**
+ * Hands a page's WebSocket upgrade to the host, byte for byte. The caller has
+ * already checked the request is local and from this page.
+ */
+export async function pipeUpgrade(req, socket, head) {
+  await ensureHost();
+  const upstream = net.connect(SOCK);
+  upstream.on("connect", () => {
+    const lines = [`GET /ws HTTP/1.1`];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+    upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
+    if (head?.length) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+  const close = () => {
+    upstream.destroy();
+    socket.destroy();
+  };
+  upstream.on("error", close);
+  socket.on("error", close);
+  upstream.on("close", close);
+  socket.on("close", close);
+}

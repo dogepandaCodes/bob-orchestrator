@@ -1,5 +1,6 @@
 import type { ProviderId } from "../themes";
 import type { Effort } from "./effort";
+import { ServerError } from "../supabase";
 
 /**
  * Canonical, provider-neutral message. Deliberately text-only: nothing in here
@@ -12,31 +13,34 @@ export interface ChatMessage {
 }
 
 /**
- * What a provider needs to authenticate. Not always a single string — an
- * Anthropic key that is scoped to the organization rather than to one
- * workspace must also name the workspace to use.
- */
-/**
  * The request format a credential speaks. Independent of the provider it
  * serves: behind a company gateway, Gemini models may well be reached over an
  * OpenAI-compatible endpoint.
  */
 export type Wire = "anthropic" | "openai" | "gemini";
 
+/**
+ * A provider connection as the page knows it. The key itself is kept by the
+ * app's server and never sent back, so a saved connection is named by its
+ * provider; `key` is set only on one being checked before it is saved.
+ */
 export interface Credential {
-  key: string;
+  /** Which saved connection a request uses: the account's key for this provider. */
+  provider?: ProviderId;
+  /** Only while a key is being checked and saved. */
+  key?: string;
+  /** The saved key's last four characters. */
+  hint?: string;
+  /** Anthropic only: the workspace an organization-scoped key runs in. */
   workspaceId?: string;
-  /** Replaces the adapter's default endpoint — e.g. a company gateway. */
+  /** A gateway's base URL, in place of the provider's own (ICA). */
   baseUrl?: string;
   /** Defaults to the provider's native format when absent. */
   wire?: Wire;
   /** Set when the connection came through a gateway rather than a direct key. */
   via?: "ica";
-}
-
-/** The credential's endpoint if it names one, else the adapter's own. */
-export function endpoint(cred: Credential, fallback: string): string {
-  return (cred.baseUrl?.trim() || fallback).replace(/\/+$/, "");
+  /** When the saved key last changed, so a cached catalog notices a new key. */
+  updated?: string;
 }
 
 export interface ModelOption {
@@ -229,14 +233,13 @@ export async function apiError(res: Response, provider: string): Promise<Error> 
 }
 
 /**
- * `fetch` rejects with an opaque TypeError when the browser blocks a request,
- * so name the likely cause rather than surfacing "Failed to fetch".
+ * A request that got no answer from the provider. The app's server says why
+ * when it refused (not signed in, no key saved); that is passed on as is.
  */
 export function networkError(provider: string, e: unknown): Error {
   if (e instanceof DOMException && e.name === "AbortError") return e;
   if (e instanceof Error && e.name === "AbortError") return e;
+  if (e instanceof ServerError) return e;
   const msg = e instanceof Error ? e.message : String(e);
-  return new Error(
-    `${provider}: could not reach the API. Usually a browser CORS block, a bad key, or no network. (${msg})`,
-  );
+  return new Error(`${provider}: no answer came back. (${msg})`);
 }

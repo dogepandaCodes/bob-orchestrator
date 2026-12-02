@@ -2,10 +2,15 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { isForbiddenPath } from "./redact.mjs";
 import { bobAvailable, runBob } from "./bob.mjs";
-import { ROLES, checkEvidence, installRoles, parseReport, renderReport } from "./roles.mjs";
-import { commitRound, createChange, diffChange, discardChange, openChange, repoTop, updateChange } from "./changes.mjs";
+import { ROLES, checkEvidence, installRoles, maxTurnsFlag, parseReport, renderReport, timeCap, turnCap } from "./roles.mjs";
+import { applyChange, changeHead, commitRound, createChange, diffChange, discardChange, openChange, repoTop, updateChange } from "./changes.mjs";
 import { repoRoot } from "./workspace.mjs";
 import { rolesUseSkills } from "./settings.mjs";
+import { PanesGone, panesWorkspace, runInPane } from "./panes.mjs";
+import { coverageText, graphRoots, knowledgeCoverage, knowledgeIndexText, readKnowledgePage } from "./knowledge.mjs";
+import { implementerKnowledgeNote } from "./playbook.mjs";
+import { grantNote, parseGrants } from "./outside.mjs";
+import { callOrigin } from "./progress.mjs";
 
 const SKIP_DIRS = new Set([
   "node_modules", ".git", "dist", "build", ".next", ".cache", ".vite", "coverage", ".figma",
@@ -121,6 +126,17 @@ const shape = (entry) => ({
 
 /* ------------------------------------------------------------------- tools */
 
+/** read_outside, on each Bob tool: what that one run may read outside its workspace (outside.mjs). */
+const readOutside = (where) => ({
+  type: "array",
+  items: { type: "string" },
+  maxItems: 20,
+  description:
+    `Folders or files outside ${where} that this run may read, absolute or starting with ~/: an installed package, another checkout, a config file. ` +
+    "Bob is refused every other read outside it, every write there, and credential stores even if listed. " +
+    "Honoured in dev mode's panes; a run without them can't read outside at all.",
+});
+
 export const TOOLS = [
   {
     name: "list_endpoints",
@@ -168,6 +184,19 @@ export const TOOLS = [
     },
   },
   {
+    name: "read_knowledge",
+    title: "Read the knowledge graph",
+    description:
+      "The repository's knowledge graph: code-traced documentation, a folder per topic with an overview.md index. " +
+      "Without a path: the index of every folder and page with its summary — read it before planning. " +
+      "With a path from the index: that page. Name the relevant pages in teammates' tasks so they start from them. The code wins where a page disagrees.",
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string", description: "A page path from the index, e.g. docs/orchestrator/changes/apply.md" } },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "delegate",
     title: "Delegate to a Bob agent",
     description:
@@ -176,7 +205,9 @@ export const TOOLS = [
       "verifier — skeptically checks claims about the code and rules each confirmed, refuted or unclear (use it when a claim matters or two answers disagree). " +
       "Several delegate calls in one turn run in parallel, so split independent questions instead of asking one broad one. " +
       "Every citation in the answer is checked against the code by the server; ones marked [quote not found…] or [file not found] did not hold up. " +
-      "Each call takes 15–60 s. The result carries a task_id: pass it as follow_up to ask that same agent more without it re-reading everything.",
+      "Each call takes 15–60 s. The result carries a task_id: pass it as follow_up to ask that same agent more without it re-reading everything. " +
+      "A role that reaches its turn limit reports its task_id in the error: continue it with follow_up rather than starting over. " +
+      "The agent reads only inside the repository; to let it read something else on this machine, list it in read_outside.",
     inputSchema: {
       type: "object",
       properties: {
@@ -187,6 +218,7 @@ export const TOOLS = [
             "Self-contained — the agent does not see this conversation. Name files, routes or symbols you already know. For the verifier, list the claims to check.",
         },
         follow_up: { type: "string", description: "A task_id from an earlier delegate result, to continue that agent" },
+        read_outside: readOutside("the repository"),
       },
       required: ["role", "task"],
       additionalProperties: false,
@@ -197,9 +229,10 @@ export const TOOLS = [
     title: "Implement a code change",
     description:
       "A Bob Implementer makes a code change in an isolated copy of the user's repository (a git worktree cut from their current working state). " +
-      "The user's own files are not touched: you get back a change_id, the Implementer's summary and the diff, and only the user can apply it, from the app. " +
+      "The user's own files are not touched: you get back a change_id, the Implementer's summary and the changed files with their line counts, plus the diff when it is short (read more with show_change). It reaches their files only through apply_change, after review_change approves it. " +
       "The Implementer cannot run commands or tests. Without change_id this starts a new change; with change_id the same Implementer revises that change — " +
-      "pass the reviewer's blocker and major issues as the task. Always follow with review_change. Takes 1–5 minutes.",
+      "pass the reviewer's blocker and major issues as the task. Always follow with review_change. Takes 1–5 minutes. " +
+      "If the implementer reaches its turn limit, its edits and its agent are kept: call implement_change with the same change_id to let it continue.",
     inputSchema: {
       type: "object",
       properties: {
@@ -209,6 +242,7 @@ export const TOOLS = [
             "For a new change: exactly what to change and why, with files and constraints. For a revision: the issues to address.",
         },
         change_id: { type: "string", description: "Revise this existing change instead of starting a new one" },
+        read_outside: readOutside("the change's worktree (a full copy of the repository)"),
       },
       required: ["task"],
       additionalProperties: false,
@@ -220,13 +254,49 @@ export const TOOLS = [
     description:
       "An independent Bob Reviewer critiques a change made by implement_change against its task: correctness, callers and contracts, scope, fit with the codebase, safety, tests. " +
       "Returns approve or changes_requested with issues by severity (blocker, major, minor), each cited and checked against the code. " +
-      "When changes are requested, send the blocker and major issues back with implement_change and the same change_id, then review again, until it is approved. " +
+      "When changes are requested, send the blocker and major issues back with implement_change and the same change_id, then review again, until it is approved. Then apply it with apply_change. " +
       "The same Reviewer is resumed on later rounds, so it checks whether its earlier issues were addressed.",
     inputSchema: {
       type: "object",
       properties: {
         change_id: { type: "string", description: "From implement_change" },
         focus: { type: "string", description: "Optional: something specific to scrutinise" },
+        read_outside: readOutside("the change's worktree (a full copy of the repository)"),
+      },
+      required: ["change_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "apply_change",
+    title: "Apply an approved change",
+    description:
+      "Writes a change into the user's repository as uncommitted edits, for them to read and commit. Call it as soon as review_change approves the change. " +
+      "Only a change whose latest review approved exactly its current version can be applied: one revised after its approval needs reviewing again. " +
+      "If the user's own files changed in the same places since the change was made, it no longer applies cleanly; tell the user, who can merge it by hand from the app.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        change_id: { type: "string", description: "From implement_change, approved by review_change" },
+      },
+      required: ["change_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "show_change",
+    title: "Show a change's diff",
+    description:
+      "The diff of an open change made by implement_change: the files you name (paths as implement_change listed them), or the whole change. " +
+      "implement_change returns the Implementer's summary and the changed files, not a long diff, so your context stays on leading; " +
+      "call this when you need the code itself, such as to answer the user about a detail or to settle a disagreement between the Implementer and the Reviewer. " +
+      "A long diff comes in parts: pass part to read the next one. Instant, and no Bob agent runs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        change_id: { type: "string", description: "From implement_change" },
+        files: { type: "array", items: { type: "string" }, description: "Optional: only these files' diff" },
+        part: { type: "integer", minimum: 1, description: "Optional: which part of a long diff, from 1" },
       },
       required: ["change_id"],
       additionalProperties: false,
@@ -234,8 +304,8 @@ export const TOOLS = [
   },
 ];
 
-const BOB_TOOLS = new Set(["delegate", "implement_change", "review_change"]);
-const CHANGE_TOOLS = new Set(["implement_change", "review_change"]);
+const BOB_TOOLS = new Set(["delegate", "implement_change", "review_change", "apply_change"]);
+const CHANGE_TOOLS = new Set(["implement_change", "review_change", "apply_change", "show_change"]);
 
 // Not cached: the repo can change at runtime, and so can whether it is under git.
 const repoIsGit = () => repoTop(repoRoot()) !== null;
@@ -245,20 +315,9 @@ export function listTools() {
   return TOOLS.filter((t) => (!BOB_TOOLS.has(t.name) || bobAvailable()) && (!CHANGE_TOOLS.has(t.name) || repoIsGit()));
 }
 
-/**
- * How the orchestrator should lead the team. Sent as the MCP server's
- * instructions, and by the web app in the system prompt, so every orchestrator
- * — Claude Code's or the chat's — works the same way.
- */
-export const PLAYBOOK = [
-  "You lead a team of Bob agents (IBM's coding agent) working in the user's repository. You plan, split the work, reconcile what comes back and answer the user; they read and change the code.",
-  "- Listing or searching routes: use list_endpoints / search_endpoints / diff_route first. They are instant and exhaustive.",
-  "- Questions about the code: split the question into independent parts and call delegate (role explorer) once per part in the same turn. They run in parallel. Give each a self-contained task.",
-  "- When a finding decides what you do next, or two answers disagree, call delegate with role verifier and the exact claims.",
-  "- Code changes: implement_change, then review_change. If the verdict is changes_requested, pass the blocker and major issues back with implement_change and the same change_id, then review again. Keep going until the reviewer approves and the task is done — there is no limit on rounds or Bob calls. Only if the same issue survives two revisions unchanged, stop and ask the user how to settle it.",
-  "- Never say a change is applied. The user applies it from the app; until then it lives only in its own worktree.",
-  "- Cite file:line from the results. A citation the server marked as not holding up is not evidence — say so, or check it.",
-].join("\n");
+// How the orchestrator leads the team: the MCP server's instructions, and the
+// web app's system prompt.
+export { PLAYBOOK } from "./playbook.mjs";
 
 function findRoute(routes, route) {
   if (routes.has(route)) return routes.get(route);
@@ -276,10 +335,55 @@ const MAX_DIFF_CHARS = 60_000;
 const clip = (text, max) =>
   text.length <= max ? text : `${text.slice(0, max)}\n… (${text.length - max} more characters not shown)`;
 
-/** One role, run to a report the orchestrator can read. */
-async function runRole(role, { prompt, workspace, resume, signal }) {
+// What implement_change returns to the team lead is the implementer's report
+// and git's list of the changed files, not the diff: the lead's context is for
+// leading, the reviewer reads every line, and the user sees the diff in the
+// app. A diff this short is the clearest summary, so it comes along. More is
+// a show_change call away. (A whole diff also overran Claude Code's 25,000-
+// token cap on a tool result, which saves the rest to a file the lead, with no
+// file tools, can't open.)
+const INLINE_DIFF_CHARS = 6_000;
+// One show_change answer: under the server's cap on any result.
+const SHOW_PART_CHARS = 40_000;
+const LISTED_FILES = 80;
+
+/** git's own account of a change, file by file: what the implementer's summary is checked against. */
+function changedFiles(diff, heading) {
+  if (!diff.files.length) return `${heading}: no files changed.`;
+  const lines = diff.files.slice(0, LISTED_FILES).map((f) => `- ${f.file} (+${f.insertions} −${f.deletions})`);
+  if (diff.files.length > LISTED_FILES) lines.push(`- … and ${diff.files.length - LISTED_FILES} more`);
+  return `${heading}: ${diff.files.length} file(s), +${diff.insertions} −${diff.deletions}\n${lines.join("\n")}`;
+}
+
+/** The diff itself only when it is short; otherwise where to read it. */
+function leadDiff(diff, changeId) {
+  const patch = diff.patch.trim();
+  if (!patch) return null;
+  if (patch.length <= INLINE_DIFF_CHARS) return "```diff\n" + patch + "\n```";
+  return (
+    `The diff (${patch.length.toLocaleString("en-US")} characters) is left out to keep your context for leading: the reviewer is given all of it, and the user sees it in the app. ` +
+    `To read the code itself, call show_change with change_id ${changeId} and the files you need.`
+  );
+}
+
+/**
+ * One role, run to a report the orchestrator can read. `readOutside`: what the
+ * run may read outside its workspace. → { text, taskId, meta, report, note },
+ * `note` a line for the result about reads outside the workspace, or "".
+ */
+async function runRole(role, { prompt, workspace, resume, signal, readOutside = [] }) {
   if (!bobAvailable()) throw new Error("Bob Shell isn't installed on this machine. The endpoint tools still work.");
   installRoles();
+  // Dev mode: the role runs in its pane in the web app, in Bob's own UI.
+  if (panesWorkspace()) {
+    try {
+      const res = await runInPane(role, { prompt: prompt + grantNote(readOutside), workspace, resume, readOutside, signal });
+      return { ...res, report: parseReport(res.text), note: refusedNote(res.meta?.outside_reads) };
+    } catch (e) {
+      if (!(e instanceof PanesGone)) throw e;
+      process.stderr.write(`[orchestrator] ${e.message} Running the ${role} without a pane.\n`);
+    }
+  }
   const spec = ROLES[role];
   const res = await runBob({
     prompt,
@@ -288,12 +392,26 @@ async function runRole(role, { prompt, workspace, resume, signal }) {
     edit: spec.edit,
     skills: rolesUseSkills(),
     resume,
-    maxTurns: spec.maxTurns,
-    timeout: spec.timeout,
+    maxTurns: maxTurnsFlag(),
+    timeout: timeCap(),
     signal,
   });
-  return { ...res, report: parseReport(res.text) };
+  // A hidden run's Bob refuses every read outside its workspace itself.
+  const note = readOutside.length ? "read_outside wasn't honoured: this run had no dev-mode pane, and Bob can't read outside its workspace without one." : "";
+  return { ...res, report: parseReport(res.text), note };
 }
+
+/** What the orchestrator should know about a pane run's approval prompts: what Bob was refused. */
+function refusedNote(outside) {
+  const refused = [...new Set(outside?.refused ?? [])];
+  if (!refused.length) return "";
+  return (
+    `Bob asked for these and was refused: ${refused.join("; ")}. ` +
+    "For a read outside the workspace it needed, call again with that path in read_outside (writes there are never allowed)."
+  );
+}
+
+const withNote = (text, note) => (note ? `${text}\n\n${note}` : text);
 
 async function delegate(args, signal) {
   const role = String(args.role ?? "");
@@ -304,12 +422,24 @@ async function delegate(args, signal) {
   if (!task) throw new Error("task is required");
   const resume = args.follow_up ? String(args.follow_up) : undefined;
   if (resume && !TASK_ID.test(resume)) throw new Error("follow_up must be a task_id from an earlier delegate result");
+  const grants = parseGrants(args.read_outside);
 
   const workspace = repoRoot();
-  const res = await runRole(role, { prompt: task, workspace, resume, signal });
-  const evidence = checkEvidence(res.report.data, workspace);
+  let res;
+  try {
+    res = await runRole(role, { prompt: task, workspace, resume, signal, readOutside: grants });
+  } catch (e) {
+    if (e?.turnLimit && e.taskId) {
+      throw new Error(
+        `The ${role} reached its turn limit${turnCap() ? ` (${turnCap()} turns)` : ""} before reporting. Its task_id is ${e.taskId}: ` +
+          `call delegate again with follow_up ${e.taskId} (and, if you can, a narrower ask) so the same agent continues with what it has already read.`,
+      );
+    }
+    throw e;
+  }
+  const evidence = checkEvidence(res.report.data, workspace, grants);
   return {
-    text: renderReport(role, res.report, { task_id: res.taskId }),
+    text: withNote(renderReport(role, res.report, { task_id: res.taskId }), res.note),
     meta: { ...res.meta, role, task_id: res.taskId, ...evidence },
   };
 }
@@ -317,18 +447,34 @@ async function delegate(args, signal) {
 async function implementChange(args, signal) {
   const task = String(args.task ?? "").trim();
   if (!task) throw new Error("task is required");
+  const grants = parseGrants(args.read_outside);
   const revising = Boolean(args.change_id);
-  let change = revising ? openChange(String(args.change_id)) : await createChange(repoRoot(), task);
+  // A revision keeps the origin the change was made with.
+  let change = revising ? openChange(String(args.change_id)) : await createChange(repoRoot(), task, callOrigin());
   const round = change.rounds.length + 1;
 
-  const prompt = revising
-    ? `Feedback on your change, round ${round}. Address it in the same workspace:\n\n${task}`
-    : `Task:\n${task}\n\nThis workspace is an isolated copy of the user's repository. Make the change here; the user reviews and applies it later.`;
+  // A repo with a knowledge graph keeps it true: the implementer updates the pages in the same change.
+  let roots = [];
+  try {
+    roots = graphRoots(change.repo).map((r) => relative(change.repo, r) || ".");
+  } catch {
+    // no graph
+  }
+  const knowledge = roots.length ? `\n\n${implementerKnowledgeNote(roots)}` : "";
+  const stopped = revising && change.rounds.at(-1)?.stopped;
+  const prompt = stopped
+    ? `You reached your turn limit before finishing. Continue the same task in the same workspace from where you stopped; your earlier edits are still there.\n\n${task}`
+    : revising
+    ? `Feedback on your change, round ${round}. Address it in the same workspace:\n\n${task}${roots.length ? "\n\nKeep the knowledge graph's pages in step with your edits." : ""}`
+    : `Task:\n${task}\n\nThis workspace is an isolated copy of the user's repository. Make the change here; it is reviewed before it reaches the user's files.${knowledge}`;
   let res;
   try {
-    res = await runRole("implementer", { prompt, workspace: change.workspace, resume: change.implementerTask, signal });
+    res = await runRole("implementer", { prompt, workspace: change.workspace, resume: change.implementerTask, signal, readOutside: grants });
   } catch (e) {
-    // A first round that never produced anything leaves nothing worth keeping.
+    // Out of turns is not out of work: keep its edits and its Bob task, so the
+    // same agent can carry on with everything it has read.
+    if (e?.turnLimit) return stoppedRound(change, { round, revising, task, taskId: e.taskId });
+    // A first round that failed any other way leaves nothing worth keeping.
     if (!revising) await discardChange(change.id).catch(() => {});
     throw e;
   }
@@ -342,16 +488,17 @@ async function implementChange(args, signal) {
     ],
   });
 
-  const stat = diff.files.length
-    ? `${diff.files.length} file(s), +${diff.insertions} −${diff.deletions}: ${diff.files.map((f) => f.file).join(", ")}`
-    : "no files changed";
+  const coverage = coverageText(safeCoverage(change, diff));
+  const shown = leadDiff(diff, change.id);
   const text = [
     renderReport("implementer", res.report, { change_id: change.id, round }),
-    `Diff against the user's working state — ${stat}:`,
-    diff.patch.trim() ? "```diff\n" + clip(diff.patch, MAX_DIFF_CHARS) + "\n```" : "(empty)",
+    ...(coverage ? [coverage] : []),
+    changedFiles(diff, "Changed against the user's working state, as git records it"),
+    ...(shown ? [shown] : []),
     diff.patch.trim()
-      ? `Next: review_change with change_id ${change.id}. The user's files are untouched until they apply it from the app.`
+      ? `Next: review_change with change_id ${change.id}. The user's files are untouched until the reviewer approves it and you apply it with apply_change.`
       : "The Implementer changed nothing; read its notes above.",
+    ...(res.note ? [res.note] : []),
   ].join("\n\n");
   return {
     text,
@@ -367,8 +514,50 @@ async function implementChange(args, signal) {
   };
 }
 
+/** An implementer round that ran out of turns: its edits committed, its agent kept for the next round. */
+async function stoppedRound(change, { round, revising, task, taskId }) {
+  await commitRound(change, round);
+  const diff = await diffChange(change);
+  change = updateChange(change, {
+    implementerTask: taskId ?? change.implementerTask,
+    rounds: [
+      ...change.rounds,
+      { round, at: new Date().toISOString(), feedback: revising ? task : null, summary: null, stopped: "turn limit" },
+    ],
+  });
+  const coverage = coverageText(safeCoverage(change, diff));
+  const shown = leadDiff(diff, change.id);
+  const text = [
+    `Role: implementer · change_id: ${change.id} · round: ${round}`,
+    `The implementer reached its turn limit${turnCap() ? ` (${turnCap()} turns)` : ""} before it finished. Its edits so far are kept in this change, and so is its Bob task. ` +
+      `Next: implement_change with change_id ${change.id} and a task such as "Continue from where you stopped" — the same agent carries on with everything it has read. ` +
+      "Don't review or apply the change until a round finishes.",
+    ...(coverage ? [coverage] : []),
+    changedFiles(diff, "Changed so far, as git records it"),
+    ...(shown ? [shown] : []),
+  ].join("\n\n");
+  return {
+    text,
+    meta: {
+      source: "bob",
+      role: "implementer",
+      change_id: change.id,
+      round,
+      stopped: "turn_limit",
+      task_id: taskId ?? null,
+      files: diff.files.length,
+      insertions: diff.insertions,
+      deletions: diff.deletions,
+    },
+  };
+}
+
 async function reviewChange(args, signal) {
+  const grants = parseGrants(args.read_outside);
   let change = openChange(String(args.change_id ?? ""));
+  if (change.rounds.at(-1)?.stopped) {
+    throw new Error(`Change ${change.id}'s last implementer round stopped at its turn limit before finishing. Continue it with implement_change and the same change_id first.`);
+  }
   const diff = await diffChange(change);
   if (!diff.patch.trim()) throw new Error(`Change ${change.id} is empty — there is nothing to review.`);
   const round = change.rounds.length;
@@ -377,24 +566,153 @@ async function reviewChange(args, signal) {
   // The revision may answer the orchestrator rather than this reviewer, so say
   // what the Implementer was actually asked — or it reads as unrequested scope.
   const feedback = change.rounds.at(-1)?.feedback;
-  const prompt = change.reviewerTask
+  const coverage = coverageText(safeCoverage(change, diff));
+  const docs = coverage
+    ? `\n\n${coverage} Check that the knowledge-graph pages describing the changed code were updated and now match it, in the graph's format. A page that contradicts the changed code, or a mapped page left describing the old behavior, is a major issue.`
+    : "";
+  const prompt = change.reviewStopped
+    ? `You reached your turn limit before giving your verdict. Finish reviewing the same change from where you stopped, then give your verdict. The diff, already applied in this workspace:\n\n${body}${focus}${docs}`
+    : change.reviewerTask
     ? `The Implementer revised the change (round ${round})` +
       (feedback ? ` in response to this feedback from the orchestrator:\n\n${feedback}\n\n` : ". ") +
-      `Review the whole change again, and check that each of your earlier issues was addressed. The updated diff, already applied in this workspace:\n\n${body}${focus}`
-    : `The task the change was made for:\n${change.task}\n\nThe diff, already applied in this workspace (an isolated copy of the repository):\n\n${body}${focus}`;
+      `Review the whole change again, and check that each of your earlier issues was addressed. The updated diff, already applied in this workspace:\n\n${body}${focus}${docs}`
+    : `The task the change was made for:\n${change.task}\n\nThe diff, already applied in this workspace (an isolated copy of the repository):\n\n${body}${focus}${docs}`;
 
-  const res = await runRole("reviewer", { prompt, workspace: change.workspace, resume: change.reviewerTask, signal });
-  const evidence = checkEvidence(res.report.data, change.workspace);
+  // The version under review, so an approval covers exactly this and nothing after.
+  const head = await changeHead(change);
+  let res;
+  try {
+    res = await runRole("reviewer", { prompt, workspace: change.workspace, resume: change.reviewerTask, signal, readOutside: grants });
+  } catch (e) {
+    if (e?.turnLimit) {
+      updateChange(change, { reviewerTask: e.taskId ?? change.reviewerTask, reviewStopped: true });
+      throw new Error(
+        `The reviewer reached its turn limit${turnCap() ? ` (${turnCap()} turns)` : ""} before giving a verdict. Its Bob task is kept: ` +
+          `call review_change with change_id ${change.id} again so the same reviewer finishes with what it has already read.`,
+      );
+    }
+    throw e;
+  }
+  const evidence = checkEvidence(res.report.data, change.workspace, grants);
   const verdict = res.report.data?.verdict ?? null;
   const issues = Array.isArray(res.report.data?.issues) ? res.report.data.issues : [];
   const count = (s) => issues.filter((i) => i.severity === s).length;
   change = updateChange(change, {
     reviewerTask: res.taskId,
-    reviews: [...change.reviews, { round, at: new Date().toISOString(), verdict, blocker: count("blocker"), major: count("major"), minor: count("minor") }],
+    reviewStopped: false,
+    reviews: [
+      ...change.reviews,
+      { round, head, at: new Date().toISOString(), verdict, blocker: count("blocker"), major: count("major"), minor: count("minor") },
+    ],
   });
+  const next =
+    verdict === "approve" && count("blocker") === 0
+      ? `Approved. Next: apply_change with change_id ${change.id} writes it into the user's files.`
+      : `Not approved yet. Next: implement_change with change_id ${change.id} and the blocker and major issues above, then review_change again.`;
   return {
-    text: renderReport("reviewer", res.report, { change_id: change.id, round }),
+    text: withNote(`${renderReport("reviewer", res.report, { change_id: change.id, round })}\n\n${next}`, res.note),
     meta: { ...res.meta, role: "reviewer", change_id: change.id, round, verdict, ...evidence },
+  };
+}
+
+/** The change's knowledge-graph coverage, or null when there is no graph or it can't be read. */
+function safeCoverage(change, diff) {
+  try {
+    return knowledgeCoverage(change.repo, diff.files.map((f) => f.file));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Writes a change into the user's files — only the version the reviewer
+ * approved. The approval is the gate: no review, a verdict other than approve,
+ * or a revision since, and nothing is written.
+ */
+/**
+ * show_change: an open change's diff, all of it or the named files', in parts
+ * of at most SHOW_PART_CHARS cut at line ends. Read from the change's worktree
+ * with git; no Bob agent runs.
+ */
+async function showChange(args) {
+  let change;
+  try {
+    change = openChange(String(args.change_id ?? ""));
+  } catch (e) {
+    const gone = /already applied/.test(e.message) ? " Its worktree is gone: its edits are in the user's files now, uncommitted." : "";
+    throw new Error(e.message + gone);
+  }
+  const asked = Array.isArray(args.files) ? args.files.map((f) => String(f).trim()).filter(Boolean) : [];
+  const diff = await diffChange(change, asked);
+  const patch = diff.patch.trim();
+  const touched = (f) => diff.files.some((d) => d.file === f || d.file.startsWith(f.replace(/\/*$/, "/")));
+  const missing = asked.filter((f) => !touched(f));
+  if (!patch) {
+    return {
+      text: asked.length
+        ? `Change ${change.id} doesn't change ${asked.join(", ")}. implement_change's result lists the files it does change.`
+        : `Change ${change.id} changes no files yet.`,
+      meta: { source: "git", change_id: change.id, files: 0 },
+    };
+  }
+  const parts = splitParts(patch, SHOW_PART_CHARS);
+  const part = Math.max(1, Math.floor(Number(args.part) || 1));
+  if (part > parts.length) throw new Error(`That diff has ${parts.length} part(s); part ${part} doesn't exist.`);
+  const text = [
+    `Change ${change.id} · ${asked.length ? asked.join(", ") : "the whole change"} · ${diff.files.length} file(s), +${diff.insertions} −${diff.deletions}` +
+      (parts.length > 1 ? ` · part ${part} of ${parts.length}` : ""),
+    ...(missing.length ? [`Not changed by it: ${missing.join(", ")}.`] : []),
+    "```diff\n" + parts[part - 1] + "\n```",
+    ...(part < parts.length ? [`Next part: show_change with change_id ${change.id}${asked.length ? ", the same files" : ""} and part ${part + 1}.`] : []),
+  ].join("\n\n");
+  return { text, meta: { source: "git", change_id: change.id, files: diff.files.length, part, parts: parts.length } };
+}
+
+/** Text in parts of at most `max` characters, cut at line ends where it can be. */
+function splitParts(text, max) {
+  const parts = [];
+  let rest = text;
+  while (rest.length > max) {
+    const nl = rest.lastIndexOf("\n", max);
+    const cut = nl > 0 ? nl : max;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(nl > 0 ? cut + 1 : cut);
+  }
+  parts.push(rest);
+  return parts;
+}
+
+async function applyApproved(args) {
+  const change = openChange(String(args.change_id ?? ""));
+  if (change.rounds.at(-1)?.stopped) {
+    throw new Error(`Change ${change.id}'s last implementer round stopped at its turn limit before finishing. Continue it with implement_change, then review it.`);
+  }
+  const review = change.reviews.at(-1);
+  if (!review) {
+    throw new Error(`Change ${change.id} hasn't been reviewed. Run review_change first: only an approved change can be applied.`);
+  }
+  if (review.verdict !== "approve" || review.blocker > 0) {
+    throw new Error(
+      `The reviewer's latest verdict on change ${change.id} is ${review.verdict ?? "unclear"}, not approve. ` +
+        "Send its issues back with implement_change, then review_change again.",
+    );
+  }
+  if (review.round !== change.rounds.length || !review.head || review.head !== (await changeHead(change))) {
+    throw new Error(`Change ${change.id} changed after the reviewer approved it. Run review_change again before applying.`);
+  }
+  const applied = await applyChange(change.id);
+  const files = applied.applied ?? [];
+  return {
+    text:
+      `Applied change ${change.id} to ${applied.repo}: ${files.join(", ") || "no files"}. ` +
+      "They are uncommitted edits in the user's checkout, for the user to read and commit." +
+      (applied.merged?.length
+        ? ` Lines near its edits had changed since it was made, so it was merged into the current ${applied.merged.join(", ")}; no line was changed both ways.`
+        : "") +
+      (applied.knowledgeUpdates
+        ? ` ${applied.knowledgeUpdates} knowledge-graph page(s) it updated are highlighted in the knowledge graph until the user approves them.`
+        : ""),
+    meta: { source: "git", change_id: change.id, round: change.rounds.length, change_status: "applied", files: files.length },
   };
 }
 
@@ -448,6 +766,12 @@ export async function runTool(name, args = {}, signal) {
       }
     }
 
+    case "read_knowledge": {
+      const path = String(args.path ?? "").trim();
+      const text = path ? readKnowledgePage(repoRoot(), path).text : knowledgeIndexText(repoRoot());
+      return { text: clip(text, MAX_DIFF_CHARS), meta: { source: "knowledge", ...(path ? { page: path } : {}) } };
+    }
+
     case "delegate":
       return delegate(args, signal);
 
@@ -456,6 +780,12 @@ export async function runTool(name, args = {}, signal) {
 
     case "review_change":
       return reviewChange(args, signal);
+
+    case "apply_change":
+      return applyApproved(args);
+
+    case "show_change":
+      return showChange(args);
 
     default:
       throw Object.assign(new Error(`Unknown tool: ${name}`), { code: -32602 });

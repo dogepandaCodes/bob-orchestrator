@@ -1,4 +1,8 @@
-// Sign-in dialog with social providers. Icons are simple original marks.
+import { useEffect, useState, type JSX } from "react";
+import { sendCode, signInWith, verifyCode, type AuthState } from "../lib/auth";
+
+// Sign-in dialog: GitHub and Google when the project has turned them on, and
+// always an emailed code. Signing in closes it (the App watches the session).
 function GoogleIcon() {
   return (
     <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
@@ -10,10 +14,10 @@ function GoogleIcon() {
   );
 }
 
-function AppleIcon() {
+function GitHubIcon() {
   return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.6-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.1-2.9.9-3.6.9s-1.9-.9-3.1-.8c-1.6 0-3.1.9-3.9 2.4-1.7 2.9-.4 7.2 1.2 9.5.8 1.1 1.7 2.4 3 2.3 1.2 0 1.6-.8 3.1-.8s1.8.8 3.1.8 2.1-1.1 2.9-2.2c.9-1.3 1.3-2.6 1.3-2.6s-2.5-1-2.5-3.7ZM14 5.4c.7-.8 1.1-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4Z" />
+    <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" />
     </svg>
   );
 }
@@ -27,26 +31,98 @@ function MailIcon() {
   );
 }
 
-const PROVIDERS = [
-  { id: "google", label: "Continue with Google", icon: <GoogleIcon /> },
-  { id: "apple", label: "Continue with Apple", icon: <AppleIcon /> },
-  { id: "email", label: "Continue with email", icon: <MailIcon /> },
-];
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESEND_AFTER_S = 60;
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const buttonClass =
+  "flex items-center justify-center gap-2.5 rounded-lg py-2.5 text-[13px] font-medium transition-colors hover:opacity-90 disabled:opacity-50";
+const buttonStyle = { background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" };
+const fieldClass = "w-full rounded-lg px-3 py-2 text-[13px] outline-none";
+const fieldStyle = { background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" };
 
 export function LoginModal({
+  auth,
+  reason,
   onClose,
-  onLogin,
 }: {
+  auth: AuthState;
+  /** Why sign-in is asked for here, said in place of the usual line. */
+  reason?: string | null;
   onClose: () => void;
-  onLogin: () => void;
 }) {
+  const [step, setStep] = useState<"start" | "code">("start");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState<null | "send" | "verify" | "github" | "google">(null);
+  const [error, setError] = useState<string | null>(auth.error);
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = window.setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [wait]);
+
+  async function send() {
+    const to = email.trim();
+    if (!EMAIL.test(to)) {
+      setError("Enter your email address.");
+      return;
+    }
+    setBusy("send");
+    setError(null);
+    try {
+      await sendCode(to);
+      setStep("code");
+      setCode("");
+      setWait(RESEND_AFTER_S);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function verify() {
+    const c = code.replace(/\s/g, "");
+    if (!/^\d{6,10}$/.test(c)) {
+      setError("Enter the code from the email.");
+      return;
+    }
+    setBusy("verify");
+    setError(null);
+    try {
+      await verifyCode(email.trim(), c);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function oauth(provider: "github" | "google") {
+    setBusy(provider);
+    setError(null);
+    try {
+      await signInWith(provider); // the page leaves for the provider
+    } catch (e) {
+      setError(message(e));
+      setBusy(null);
+    }
+  }
+
+  const oauthButtons = [
+    auth.providers.github && { id: "github" as const, label: "Continue with GitHub", icon: <GitHubIcon /> },
+    auth.providers.google && { id: "google" as const, label: "Continue with Google", icon: <GoogleIcon /> },
+  ].filter((b): b is { id: "github" | "google"; label: string; icon: JSX.Element } => Boolean(b));
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: "rgba(0,0,0,0.45)" }}
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.45)" }} onClick={onClose}>
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="login-title"
         className="ui rounded-xl p-6 w-[340px] relative text-center"
         style={{ background: "var(--card)", border: "0.5px solid var(--border)", animation: "fade-in 200ms ease" }}
         onClick={(e) => e.stopPropagation()}
@@ -60,28 +136,124 @@ export function LoginModal({
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
 
-        <h2 className="text-[18px] font-semibold" style={{ color: "var(--fg)" }}>Sign in to Orchestrator</h2>
-        <p className="text-[12px] mt-1 mb-6" style={{ color: "var(--muted)" }}>
-          Your API keys and sessions stay tied to your account.
-        </p>
+        {auth.status === "unconfigured" ? (
+          <>
+            <h2 id="login-title" className="text-[18px] font-semibold" style={{ color: "var(--fg)" }}>Sign-in isn't set up</h2>
+            <p className="text-[12.5px] mt-2 leading-relaxed text-left" style={{ color: "var(--muted)" }}>
+              Add <span className="mono">VITE_SUPABASE_URL</span> and <span className="mono">VITE_SUPABASE_PUBLISHABLE_KEY</span> to{" "}
+              <span className="mono">.env.local</span>, then reload. The steps are in <span className="mono">supabase/README.md</span>.
+            </p>
+          </>
+        ) : step === "start" ? (
+          <>
+            <h2 id="login-title" className="text-[18px] font-semibold" style={{ color: "var(--fg)" }}>Sign in to Orchestrator</h2>
+            <p className="text-[12px] mt-1 mb-6" style={{ color: "var(--muted)" }}>
+              {reason ?? "Your API keys are saved to your account, encrypted, and never sent back to this page."}
+            </p>
 
-        <div className="flex flex-col gap-2.5">
-          {PROVIDERS.map((p) => (
-            <button
-              key={p.id}
-              onClick={onLogin}
-              className="flex items-center justify-center gap-2.5 rounded-lg py-2.5 text-[13px] font-medium transition-colors hover:opacity-90"
-              style={{ background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" }}
-            >
-              {p.icon}
-              {p.label}
-            </button>
-          ))}
-        </div>
+            <div className="flex flex-col gap-2.5">
+              {oauthButtons.map((b) => (
+                <button key={b.id} onClick={() => void oauth(b.id)} disabled={busy !== null} className={buttonClass} style={buttonStyle}>
+                  {b.icon}
+                  {busy === b.id ? "Opening…" : b.label}
+                </button>
+              ))}
+              {oauthButtons.length > 0 && (
+                <div className="flex items-center gap-2 my-1 text-[11px]" style={{ color: "var(--muted)" }}>
+                  <span className="flex-1 h-px" style={{ background: "var(--border)" }} />
+                  or
+                  <span className="flex-1 h-px" style={{ background: "var(--border)" }} />
+                </div>
+              )}
+              <input
+                type="email"
+                autoComplete="email"
+                autoFocus
+                placeholder="you@example.com"
+                aria-label="Email address"
+                value={email}
+                disabled={busy !== null}
+                onChange={(e) => setEmail(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void send();
+                }}
+                className={fieldClass}
+                style={fieldStyle}
+              />
+              <button onClick={() => void send()} disabled={busy !== null} className={buttonClass} style={buttonStyle}>
+                <MailIcon />
+                {busy === "send" ? "Sending a code…" : "Continue with email"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 id="login-title" className="text-[18px] font-semibold" style={{ color: "var(--fg)" }}>Check your email</h2>
+            <p className="text-[12px] mt-1 mb-5" style={{ color: "var(--muted)" }}>
+              We emailed <span style={{ color: "var(--fg)" }}>{email.trim()}</span>. Enter the code from it here, or open
+              its sign-in link in this browser.
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={12}
+                placeholder="123456"
+                aria-label="Code from the email"
+                value={code}
+                disabled={busy === "verify"}
+                onChange={(e) => setCode(e.target.value.replace(/[^\d\s]/g, ""))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void verify();
+                }}
+                className={`${fieldClass} mono text-center text-[18px] tracking-[0.4em]`}
+                style={fieldStyle}
+              />
+              <button
+                onClick={() => void verify()}
+                disabled={busy !== null}
+                className="rounded-lg py-2.5 text-[13px] font-medium transition-opacity hover:opacity-90 disabled:opacity-50"
+                style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
+              >
+                {busy === "verify" ? "Checking…" : "Sign in"}
+              </button>
+              <div className="flex items-center justify-between text-[12px] mt-1">
+                <button
+                  onClick={() => void send()}
+                  disabled={wait > 0 || busy !== null}
+                  className="hover:underline disabled:no-underline disabled:opacity-60"
+                  style={{ color: "var(--accent)" }}
+                >
+                  {wait > 0 ? `Send again in ${wait}s` : busy === "send" ? "Sending…" : "Send a new code"}
+                </button>
+                <button
+                  onClick={() => {
+                    setStep("start");
+                    setError(null);
+                  }}
+                  disabled={busy !== null}
+                  className="hover:underline"
+                  style={{ color: "var(--muted)" }}
+                >
+                  Use another email
+                </button>
+              </div>
+            </div>
+          </>
+        )}
 
-        <p className="text-[10.5px] mt-5" style={{ color: "var(--muted)" }}>
-          By continuing you agree to the Terms and Privacy Policy.
-        </p>
+        {error && (
+          <p role="alert" className="text-[12px] mt-3 text-left leading-relaxed" style={{ color: "#e5484d" }}>
+            {error}
+          </p>
+        )}
+
+        {auth.status !== "unconfigured" && (
+          <p className="text-[10.5px] mt-5" style={{ color: "var(--muted)" }}>
+            By continuing you agree to the Terms and Privacy Policy.
+          </p>
+        )}
       </div>
     </div>
   );

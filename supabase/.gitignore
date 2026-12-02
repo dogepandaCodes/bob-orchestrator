@@ -1,0 +1,5 @@
+# Supabase CLI state for the linked project, and local secrets for the functions.
+.branches
+.temp
+.env
+.env.*

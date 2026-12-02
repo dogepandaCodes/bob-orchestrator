@@ -1,6 +1,5 @@
 import {
   apiError,
-  endpoint,
   networkError,
   readSSE,
   byNewest,
@@ -10,15 +9,7 @@ import {
   type Credential,
   type ModelOption,
 } from "./types";
-
-const BASE = "https://generativelanguage.googleapis.com/v1beta";
-
-function headers(key: string): Record<string, string> {
-  return {
-    "content-type": "application/json",
-    "x-goog-api-key": key,
-  };
-}
+import { send } from "./transport";
 
 const PROBE_CONCURRENCY = 6;
 
@@ -37,10 +28,8 @@ const RETIRED_BODY = /no longer available|has been (deprecated|retired|shut ?dow
  */
 async function isCallable(cred: Credential, id: string, signal?: AbortSignal): Promise<boolean> {
   try {
-    const res = await fetch(`${endpoint(cred, BASE)}/models/${encodeURIComponent(id)}:countTokens`, {
-      method: "POST",
-      headers: headers(cred.key),
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "." }] }] }),
+    const res = await send(cred, "gemini", `/models/${encodeURIComponent(id)}:countTokens`, {
+      body: { contents: [{ role: "user", parts: [{ text: "." }] }] },
       signal,
     });
     if (res.ok) return true;
@@ -103,7 +92,7 @@ export const gemini: Adapter = {
   async listModels(cred, signal) {
     let res: Response;
     try {
-      res = await fetch(`${endpoint(cred, BASE)}/models?pageSize=200`, { headers: headers(cred.key), signal });
+      res = await send(cred, "gemini", "/models?pageSize=200", { signal });
     } catch (e) {
       throw networkError("Gemini", e);
     }
@@ -152,12 +141,7 @@ export const gemini: Adapter = {
 
     let res: Response;
     try {
-      res = await fetch(`${endpoint(cred, BASE)}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-        method: "POST",
-        headers: headers(cred.key),
-        body: JSON.stringify(body),
-        signal,
-      });
+      res = await send(cred, "gemini", `/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, { body, signal });
     } catch (e) {
       throw networkError("Gemini", e);
     }

@@ -23,6 +23,7 @@ export function Sidebar({
   onToggleDark,
   darkDisabled,
   loggedIn,
+  account,
   onToggleAuth,
 }: {
   page: Page;
@@ -31,6 +32,8 @@ export function Sidebar({
   onToggleDark: () => void;
   darkDisabled: boolean;
   loggedIn: boolean;
+  /** Who is signed in (email, else name), for the button's tooltip. */
+  account?: string | null;
   onToggleAuth: () => void;
 }) {
   const items: Page[] = ["dashboard", "home", "context", "bob"];
@@ -85,7 +88,8 @@ export function Sidebar({
 
       <button
         onClick={onToggleAuth}
-        aria-label={loggedIn ? "Log out" : "Log in"}
+        aria-label={loggedIn ? "Sign out" : "Sign in"}
+        title={loggedIn ? `Signed in${account ? ` as ${account}` : ""}. Sign out` : "Sign in"}
         className="mt-auto w-10 h-10 rounded-lg inline-flex items-center justify-center transition-colors"
         style={{ color: "var(--muted)" }}
       >

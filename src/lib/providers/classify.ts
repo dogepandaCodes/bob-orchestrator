@@ -1,5 +1,6 @@
 import type { ProviderId } from "../themes";
 import type { ModelOption } from "./types";
+import { providerOfText } from "../../../mcp/term/shellTheme.mjs";
 
 /**
  * A gateway serves one mixed catalog — Anthropic, OpenAI, Google, watsonx and
@@ -10,25 +11,11 @@ import type { ModelOption } from "./types";
  * `anthropic/claude-sonnet-5` or `openai/gpt-5.1` sort the same as bare ones.
  * Anything that fits none — IBM Granite, Llama, Mistral on watsonx — returns
  * null and is dropped: there is no fourth provider for it to live under.
+ *
+ * The rules live in mcp/term/shellTheme.mjs, which the terminal host shares.
  */
-const RULES: Array<[ProviderId, RegExp]> = [
-  ["claude", /claude|anthropic/i],
-  ["gemini", /gemini|google/i],
-  // Anchored: a bare `o\d` anywhere would catch unrelated names.
-  ["chatgpt", /(^|[/:])(gpt|o\d|chatgpt)\b|\bopenai\b/i],
-];
-
-// Open-weight models that borrow an OpenAI or Google name but are not served
-// by that vendor's own API, and should not wear its badge.
-const NOT_FIRST_PARTY = /gpt-oss|gemma/i;
-
 export function providerOfModel(model: ModelOption): ProviderId | null {
-  const text = `${model.id} ${model.label}`;
-  if (NOT_FIRST_PARTY.test(text)) return null;
-  for (const [provider, pattern] of RULES) {
-    if (pattern.test(text)) return provider;
-  }
-  return null;
+  return providerOfText(`${model.id} ${model.label}`);
 }
 
 /** The slice of a mixed catalog that belongs to one provider. */

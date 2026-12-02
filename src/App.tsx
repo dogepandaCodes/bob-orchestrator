@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   PROVIDERS,
   resolveVars,
@@ -14,39 +14,96 @@ import { ConnectModal } from "./components/ConnectModal";
 import { LoginModal } from "./components/LoginModal";
 import { SignOutModal } from "./components/SignOutModal";
 import { SwitchConfirmModal } from "./components/SwitchConfirmModal";
+import MoveKeysModal from "./components/MoveKeysModal";
 import { IcaConnectModal } from "./components/IcaConnectModal";
 import type { IcaConnection } from "./lib/ica";
 import { ProviderBadge } from "./components/Logos";
-import { ADAPTERS, defaultEffort, effortLevels, type Effort } from "./lib/providers";
+import { ADAPTERS, defaultEffort, effortLevels, type Effort, type ModelOption } from "./lib/providers";
 import { type Credential } from "./lib/providers";
-import { loadKeys, saveKeys, type KeyMap } from "./lib/keys";
-import { useChat, useModels } from "./lib/useChat";
-import { useBob } from "./lib/bob";
+import { deleteKey, fetchKeys, forgetKeys, localKeys, saveKey, type KeyMap } from "./lib/keys";
+import { signOut, useAuth } from "./lib/auth";
+import { loadDark, saveDark } from "./lib/theme";
+import { primeModelCache, useChat, useModels } from "./lib/useChat";
+import { useBob, type DevSession } from "./lib/bob";
+import { adoptSessionId, currentSessionId, loadSession, startSessionId, type SavedSession } from "./lib/sessions";
 import { makeDrafter } from "./lib/skillDraft";
+import { makeSummarizer } from "./lib/summarize";
 
 const PROGRESS_THRESHOLD = 400;
 const MIN_HOLD = 250;
+const ACTIVE_KEY = "orchestrator.active.v1";
+
+/** The provider chosen last time if it is still connected, else the first connected one. */
+function pickActive(keys: KeyMap): ProviderId | null {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(ACTIVE_KEY);
+  } catch {
+    // blocked storage: fall through to the first one
+  }
+  if (saved && keys[saved as ProviderId]) return saved as ProviderId;
+  return (Object.keys(keys) as ProviderId[])[0] ?? null;
+}
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function App() {
   const [page, setPage] = useState<Page>("home");
-  const [keys, setKeys] = useState<KeyMap>(() => loadKeys());
-  const connected = useMemo(
-    () => (Object.keys(keys) as ProviderId[]).filter((id) => !!keys[id]?.key),
-    [keys],
-  );
+  // The signed-in user's connections: provider, gateway and the key's last
+  // four characters. The keys themselves stay on the app's server.
+  const auth = useAuth();
+  const signedIn = auth.status === "signedIn";
+  const userId = auth.user?.id ?? null;
+  const [keys, setKeys] = useState<KeyMap>({});
+  const [keysReady, setKeysReady] = useState(false);
+  const [keysError, setKeysError] = useState<string | null>(null);
+  const connected = useMemo(() => (Object.keys(keys) as ProviderId[]).filter((id) => !!keys[id]), [keys]);
 
   // Null until something is connected — seeding a provider here would show a
   // selection the user never made, and would defeat the `?? id` in connect().
-  const [active, setActive] = useState<ProviderId | null>(() => {
-    const stored = loadKeys();
-    return (Object.keys(stored) as ProviderId[]).find((id) => !!stored[id]?.key) ?? null;
-  });
-  const [dark, setDark] = useState(false);
-  const [loggedIn, setLoggedIn] = useState(true);
+  const [active, setActive] = useState<ProviderId | null>(null);
+  useEffect(() => {
+    try {
+      if (active) localStorage.setItem(ACTIVE_KEY, active);
+    } catch {
+      // blocked storage: the choice lasts this visit
+    }
+  }, [active]);
+  // The provider behind the open dev session, reported by Home. It sets the
+  // theme while the session is open; `active` follows it once, quietly.
+  const [devProvider, setDevProvider] = useState<ProviderId | null>(null);
+  const [dark, setDark] = useState(loadDark);
+  // Persist the raw choice (not `dark || darkDisabled`) so a reload keeps it.
+  useEffect(() => saveDark(dark), [dark]);
   const [connectOpen, setConnectOpen] = useState(false);
   const [icaOpen, setIcaOpen] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
+
+  // Sign-in, asked for with a reason; what the user was doing carries on once signed in.
+  const [login, setLogin] = useState<{ reason?: string } | null>(null);
+  const afterSignIn = useRef<(() => void) | null>(null);
+  const requireSignIn = useCallback(
+    (reason?: string, then?: () => void) => {
+      if (signedIn) {
+        then?.();
+        return;
+      }
+      afterSignIn.current = then ?? null;
+      setLogin({ reason });
+    },
+    [signedIn],
+  );
+  useEffect(() => {
+    if (!signedIn || !login) return;
+    setLogin(null);
+    const then = afterSignIn.current;
+    afterSignIn.current = null;
+    then?.();
+  }, [signedIn, login]);
+  // A refused OAuth sign-in comes back with the reason: show it in the dialog.
+  useEffect(() => {
+    if (auth.error) setLogin((l) => l ?? {});
+  }, [auth.error]);
 
   const { catalog, dropModel } = useModels(keys);
   const bob = useBob();
@@ -55,7 +112,94 @@ export default function App() {
     () => (bob.specs.length ? { specs: bob.specs, repo: bob.status?.repo, instructions: bob.status?.instructions } : null),
     [bob.specs, bob.status?.repo, bob.status?.instructions],
   );
-  const { turns, streaming, send, stop } = useChat(keys, dropModel, bobTools);
+  const { turns, streaming, send, stop, clear, load } = useChat(keys, dropModel, bobTools);
+
+  // A reload continues the chat the tab was on: its saved turns come back, if
+  // nothing was typed meanwhile and the tab is still on that chat.
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  useEffect(() => {
+    const id = currentSessionId();
+    let gone = false;
+    loadSession(id)
+      .then((saved) => {
+        if (gone || !saved?.turns.length || turnsRef.current.length > 0 || currentSessionId() !== id) return;
+        load(saved.turns);
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [load]);
+
+  // The chat on screen stays saved; the next message starts a record of its own.
+  const newChat = useCallback(() => {
+    clear();
+    startSessionId();
+  }, [clear]);
+
+  // Context asks to reopen a dev conversation; Home takes the request once it has the host's status.
+  const [devResume, setDevResume] = useState<DevSession | null>(null);
+  // A resumed chat's provider, asked for while a signed-in user's connections load.
+  const pendingResume = useRef<ProviderId | null>(null);
+  const resumeChat = (s: SavedSession) => {
+    load(s.turns);
+    adoptSessionId(s.id);
+    setPage("home");
+    pendingResume.current = null;
+    const target = s.trail[s.trail.length - 1];
+    if (!target) return;
+    if (signedIn && !keysReady) {
+      pendingResume.current = target;
+      return;
+    }
+    if (target !== active && connected.includes(target)) switchTo(target);
+  };
+
+  // The account's connections, loaded at sign-in (again for another user).
+  const loadKeys = useCallback(() => {
+    if (!userId) return () => {};
+    let gone = false;
+    setKeysReady(false);
+    setKeysError(null);
+    fetchKeys()
+      .then((next) => {
+        if (gone) return;
+        setKeys(next);
+        setActive((cur) => (cur && next[cur] ? cur : pickActive(next)));
+      })
+      .catch((e) => {
+        if (!gone) setKeysError(`Couldn't load your saved keys: ${errorText(e)}`);
+      })
+      .finally(() => {
+        if (!gone) setKeysReady(true);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [userId]);
+  useEffect(() => loadKeys(), [loadKeys]);
+
+  // Signing out here clears the connections and the chat on screen, and moves
+  // to a new chat id so the next message can't overwrite the saved one. A
+  // session that ends on its own keeps both, locked until the user signs in again.
+  useEffect(() => {
+    if (auth.status !== "signedOut" || auth.lost) return;
+    forgetKeys();
+    setKeys({});
+    setKeysReady(false);
+    pendingResume.current = null;
+    setActive(null);
+    newChat();
+  }, [auth.status, auth.lost, newChat]);
+
+  // Keys this browser kept before sign-in existed, offered for moving once.
+  const [localOffer, setLocalOffer] = useState<KeyMap | null>(null);
+  useEffect(() => {
+    if (!signedIn || !keysReady || keysError) return;
+    const local = localKeys();
+    if (Object.keys(local).length) setLocalOffer((o) => o ?? local);
+  }, [signedIn, keysReady, keysError]);
 
   // Model is tracked per provider — a single value would leak the previous
   // provider's model into the selector after a switch.
@@ -96,10 +240,20 @@ export default function App() {
     if (!active) return null;
     const cred = keys[active];
     const model = resolveModel(active);
-    if (!cred?.key || !model) return null;
+    if (!cred || !model) return null;
     const label = modelsFor(active).find((m) => m.id === model)?.label ?? model;
     return makeDrafter(active, cred, model, label);
   }, [active, keys, resolveModel, modelsFor]);
+
+  // The Context page has the chat's selected model title and summarize
+  // conversations, one request each.
+  const summarizer = useMemo(() => {
+    if (!active) return null;
+    const cred = keys[active];
+    const model = resolveModel(active);
+    if (!cred || !model) return null;
+    return makeSummarizer(active, cred, model);
+  }, [active, keys, resolveModel]);
 
   const resolveEffort = (id: ProviderId): Effort | undefined => {
     const levels = effortLevels(id, resolveModel(id));
@@ -121,38 +275,210 @@ export default function App() {
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  /** A concrete provider for styling — the app always renders some theme. */
-  const theme: ProviderId = active ?? "claude";
+  /** A concrete provider for styling — the app always renders some theme. The open dev session's wins. */
+  const theme: ProviderId = devProvider ?? active ?? "claude";
 
+  const switchTimers = useRef<number[]>([]);
+  const clearSwitchTimers = useCallback(() => {
+    switchTimers.current.forEach(window.clearTimeout);
+    switchTimers.current = [];
+  }, []);
+  const addSwitchTimer = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      switchTimers.current = switchTimers.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    switchTimers.current.push(id);
+    return id;
+  }, []);
+  useEffect(() => () => clearSwitchTimers(), [clearSwitchTimers]);
+
+  const transitionToken = useRef(0);
+  const transitionTimers = useRef<number[]>([]);
+  const transitionWaits = useRef<Array<() => void>>([]);
+  const safetyTimerRef = useRef<number | null>(null);
+  const workspaceShownRef = useRef<(() => void) | null>(null);
+  const shownForToken = useRef<number>(0);
+
+  const clearTransitionTimers = useCallback(() => {
+    transitionTimers.current.forEach(window.clearTimeout);
+    transitionTimers.current = [];
+    transitionWaits.current.forEach((res) => res());
+    transitionWaits.current = [];
+    if (safetyTimerRef.current) {
+      window.clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+    if (workspaceShownRef.current) {
+      workspaceShownRef.current();
+      workspaceShownRef.current = null;
+    }
+  }, []);
+  useEffect(() => () => clearTransitionTimers(), [clearTransitionTimers]);
+
+  const handleWorkspaceShown = useCallback(() => {
+    shownForToken.current = transitionToken.current;
+    if (workspaceShownRef.current) {
+      workspaceShownRef.current();
+      workspaceShownRef.current = null;
+    }
+  }, []);
+
+  /**
+   * Makes `id` the active provider, with the fade and the "Restoring conversation"
+   * overlay. `animate: false` swaps at once; so does a dev session, whose theme
+   * the switch would not change.
+   */
   const switchTo = useCallback(
-    (id: ProviderId) => {
+    (id: ProviderId, opts?: { animate?: boolean }) => {
       if (id === active) return;
-      if (reduceMotion) {
+      if (reduceMotion || opts?.animate === false || devProvider) {
         setActive(id);
         if (!PROVIDERS[id].supportsLight) setDark(true);
         return;
       }
+      clearSwitchTimers();
       setIncoming(id);
       setTransitioning(true);
       setShowProgress(false);
 
-      const progressTimer = window.setTimeout(() => setShowProgress(true), PROGRESS_THRESHOLD);
+      addSwitchTimer(() => setShowProgress(true), PROGRESS_THRESHOLD);
 
-      const swapTimer = window.setTimeout(() => {
+      addSwitchTimer(() => {
         setActive(id);
         if (!PROVIDERS[id].supportsLight) setDark(true);
       }, 300);
 
-      window.setTimeout(() => {
-        window.clearTimeout(progressTimer);
-        window.clearTimeout(swapTimer);
+      addSwitchTimer(() => {
         setTransitioning(false);
         setShowProgress(false);
         setIncoming(null);
       }, 300 + MIN_HOLD + 300);
     },
-    [active, reduceMotion],
+    [active, reduceMotion, devProvider, clearSwitchTimers, addSwitchTimer],
   );
+
+  /**
+   * Holds the transition overlay with `provider`'s badge while `task` runs.
+   * Resolves the task's boolean result.
+   */
+  const runTransition = useCallback(
+    async (provider: ProviderId, task: () => Promise<boolean>): Promise<boolean> => {
+      if (reduceMotion) {
+        return await task();
+      }
+      const token = ++transitionToken.current;
+      clearTransitionTimers();
+      setIncoming(provider);
+      setTransitioning(true);
+      setShowProgress(false);
+
+      const waitTransition = (ms: number, tok: number): Promise<void> => {
+        return new Promise((resolve) => {
+          let resFn: (() => void) | null = null;
+          const id = window.setTimeout(() => {
+            transitionTimers.current = transitionTimers.current.filter((t) => t !== id);
+            if (resFn) {
+              transitionWaits.current = transitionWaits.current.filter((w) => w !== resFn);
+            }
+            resolve();
+          }, ms);
+          resFn = () => {
+            window.clearTimeout(id);
+            resolve();
+          };
+          transitionTimers.current.push(id);
+          transitionWaits.current.push(resFn);
+        });
+      };
+
+      const progId = window.setTimeout(() => {
+        if (transitionToken.current === token) setShowProgress(true);
+      }, PROGRESS_THRESHOLD);
+      transitionTimers.current.push(progId);
+
+      // Safety timeout (130s, past bridge's 120s ICA limit) so overlay never gets permanently stuck
+      safetyTimerRef.current = window.setTimeout(() => {
+        if (transitionToken.current === token) {
+          setTransitioning(false);
+          setShowProgress(false);
+          setIncoming(null);
+        }
+      }, 130_000);
+
+      const start = Date.now();
+      let ok = false;
+      try {
+        ok = await task();
+      } catch {
+        ok = false;
+      }
+
+      if (transitionToken.current !== token) return false;
+
+      const elapsed = Date.now() - start;
+      const remaining = Math.max(0, 300 + MIN_HOLD - elapsed);
+      if (remaining > 0) {
+        await waitTransition(remaining, token);
+      }
+
+      if (transitionToken.current !== token) return false;
+
+      if (ok) {
+        // Wait until Home signals the workspace is shown, or at most 2s safety
+        if (shownForToken.current !== token) {
+          await Promise.race([
+            new Promise<void>((resolve) => {
+              workspaceShownRef.current = resolve;
+            }),
+            waitTransition(2000, token),
+          ]);
+        }
+      }
+
+      if (safetyTimerRef.current) {
+        window.clearTimeout(safetyTimerRef.current);
+        safetyTimerRef.current = null;
+      }
+
+      if (transitionToken.current !== token) return false;
+
+      setTransitioning(false);
+      setShowProgress(false);
+      await waitTransition(300, token);
+      if (transitionToken.current === token) {
+        setIncoming(null);
+      }
+
+      return ok;
+    },
+    [reduceMotion, clearTransitionTimers],
+  );
+
+  // A chat resumed before the connections loaded switches once they have, if
+  // its provider is connected by then. Done after the load has picked `active`,
+  // so the pick cannot override it.
+  useEffect(() => {
+    if (!keysReady) return;
+    const target = pendingResume.current;
+    if (!target) return;
+    pendingResume.current = null;
+    if (target !== active && connected.includes(target)) switchTo(target);
+  }, [keysReady, active, connected, switchTo]);
+
+  // The dev session's provider becomes the active one when it is connected,
+  // once per change: picking another provider on the Dashboard stays picked.
+  // Waits for the connections, and for a streaming reply to end.
+  const syncedDev = useRef<ProviderId | null>(null);
+  useEffect(() => {
+    if (!devProvider) {
+      syncedDev.current = null;
+      return;
+    }
+    if (syncedDev.current === devProvider || !keysReady || streaming) return;
+    syncedDev.current = devProvider;
+    if (devProvider !== active && connected.includes(devProvider)) switchTo(devProvider, { animate: false });
+  }, [devProvider, keysReady, streaming, active, connected, switchTo]);
 
   /** Gate every switch: locked while streaming, confirmed when context exists. */
   const requestSwitch = useCallback(
@@ -167,45 +493,46 @@ export default function App() {
     [active, streaming, turns.length, skipConfirm, switchTo],
   );
 
-  const connect = useCallback(
-    (id: ProviderId, cred: Credential) => {
-      const next = { ...keys, [id]: cred };
-      saveKeys(next);
-      setKeys(next);
-      // First connection becomes active; later ones do not steal the selection.
-      setActive((cur) => cur ?? id);
-      setConnectOpen(false);
-    },
-    [keys],
-  );
+  /** Saves a checked key to the account; a failure is the modal's to show. */
+  const connect = useCallback(async (id: ProviderId, cred: Credential, models: ModelOption[]) => {
+    const next = await saveKey([id], cred);
+    setKeys(next);
+    // Seed the catalog the check already resolved, keyed to the key as saved.
+    const saved = next[id];
+    if (saved) primeModelCache(id, saved, models);
+    // First connection becomes active; later ones do not steal the selection.
+    setActive((cur) => cur ?? id);
+    setConnectOpen(false);
+  }, []);
 
-  /** Replaces every provider ICA can serve; the rest keep their connections. */
-  const connectIca = useCallback(
-    (result: IcaConnection) => {
-      const next = { ...keys, ...result.keys };
-      saveKeys(next);
-      setKeys(next);
-      const first = (Object.keys(result.keys) as ProviderId[])[0];
-      if (first) setActive((cur) => cur ?? first);
-    },
-    [keys],
-  );
+  /** Saves the ICA key for every provider it serves; the rest keep their connections. */
+  const connectIca = useCallback(async (result: IcaConnection) => {
+    const ids = Object.keys(result.keys) as ProviderId[];
+    const cred = ids.length ? result.keys[ids[0]] : undefined;
+    if (!cred) return;
+    const next = await saveKey(ids, cred);
+    setKeys(next);
+    for (const id of ids) {
+      const saved = next[id];
+      const models = result.catalogs[id];
+      if (saved && models) primeModelCache(id, saved, models);
+    }
+    setActive((cur) => cur ?? ids[0]);
+  }, []);
 
-  const disconnect = useCallback(
-    (id: ProviderId) => {
-      const next = { ...keys };
-      delete next[id];
-      saveKeys(next);
+  const disconnect = useCallback(async (id: ProviderId) => {
+    try {
+      const next = await deleteKey(id);
       setKeys(next);
       // Dropping the active provider falls back to another, or to no selection.
-      setActive((cur) =>
-        cur === id
-          ? ((Object.keys(next) as ProviderId[]).find((k) => !!next[k]?.key) ?? null)
-          : cur,
-      );
-    },
-    [keys],
-  );
+      setActive((cur) => (cur === id ? pickActive(next) : cur));
+    } catch (e) {
+      setKeysError(`Couldn't disconnect: ${errorText(e)}`);
+    }
+  }, []);
+
+  const askConnect = () => requireSignIn("Sign in to connect a provider. Its key is saved to your account.", () => setConnectOpen(true));
+  const askConnectIca = () => requireSignIn("Sign in to connect through ICA. The key is saved to your account.", () => setIcaOpen(true));
 
   const vars = resolveVars(theme, dark);
   const darkDisabled = !PROVIDERS[theme].supportsLight;
@@ -221,8 +548,9 @@ export default function App() {
         dark={dark || darkDisabled}
         onToggleDark={() => setDark((d) => !d)}
         darkDisabled={darkDisabled}
-        loggedIn={loggedIn}
-        onToggleAuth={() => (loggedIn ? setSignOutOpen(true) : setLoginOpen(true))}
+        loggedIn={signedIn}
+        account={auth.user?.email ?? auth.user?.name ?? null}
+        onToggleAuth={() => (signedIn ? setSignOutOpen(true) : requireSignIn())}
       />
 
       <main className="flex-1 min-w-0 h-full relative">
@@ -235,9 +563,11 @@ export default function App() {
               keys={keys}
               dark={dark || darkDisabled}
               onSetActive={requestSwitch}
-              onConnect={() => setConnectOpen(true)}
-              onConnectIca={() => setIcaOpen(true)}
+              onConnect={askConnect}
+              onConnectIca={askConnectIca}
               onDisconnect={disconnect}
+              signedIn={signedIn}
+              locked={streaming}
             />
           )}
           {page === "home" && (
@@ -257,23 +587,39 @@ export default function App() {
               onSend={(text) => active && send(text, active, resolveModel(active), resolveEffort(active))}
               onStop={stop}
               onSwitch={requestSwitch}
-              onConnect={() => setConnectOpen(true)}
-              onConnectIca={() => setIcaOpen(true)}
+              onConnect={askConnect}
+              onConnectIca={askConnectIca}
               changes={bob.status?.changes}
               onReloadChanges={bob.reloadChanges}
               onDecideChange={bob.decideChange}
               repo={bob.status?.repos.current}
               onOpenRepo={() => setPage("bob")}
+              onSelectRepo={bob.selectRepo}
+              onNewChat={newChat}
+              devResume={devResume}
+              onDevResumeHandled={() => setDevResume(null)}
+              onDevProvider={setDevProvider}
+              onTransition={runTransition}
+              onWorkspaceShown={handleWorkspaceShown}
+              auth={auth}
+              keysReady={keysReady}
+              onSignIn={requireSignIn}
+              signingIn={login !== null && !signedIn}
             />
           )}
           {page === "context" && (
             <Context
               active={theme}
               dark={dark || darkDisabled}
-              onResume={(s) => {
+              summarizer={summarizer}
+              keysReady={auth.status === "loading" ? false : !signedIn || keysReady}
+              onResumeChat={resumeChat}
+              onResumeDev={(s) => {
+                setDevResume(s);
                 setPage("home");
-                const target = s.trail[s.trail.length - 1];
-                if (target !== active && connected.includes(target)) switchTo(target);
+              }}
+              onChatDeleted={(id) => {
+                if (id === currentSessionId()) newChat();
               }}
             />
           )}
@@ -333,12 +679,55 @@ export default function App() {
         />
       )}
 
-      {loginOpen && (
-        <LoginModal onClose={() => setLoginOpen(false)} onLogin={() => { setLoggedIn(true); setLoginOpen(false); }} />
+      {login && !signedIn && (
+        <LoginModal
+          auth={auth}
+          reason={login.reason}
+          onClose={() => {
+            afterSignIn.current = null;
+            setLogin(null);
+          }}
+        />
       )}
 
       {signOutOpen && (
-        <SignOutModal onClose={() => setSignOutOpen(false)} onConfirm={() => { setLoggedIn(false); setSignOutOpen(false); }} />
+        <SignOutModal
+          onClose={() => setSignOutOpen(false)}
+          onConfirm={() => {
+            setSignOutOpen(false);
+            signOut().catch((e) => setKeysError(`Couldn't sign out: ${errorText(e)}`));
+          }}
+        />
+      )}
+
+      {localOffer && signedIn && (
+        <MoveKeysModal
+          local={localOffer}
+          saved={keys}
+          onMoved={(next) => {
+            setKeys(next);
+            setActive((cur) => cur ?? pickActive(next));
+          }}
+          onClose={() => setLocalOffer(null)}
+        />
+      )}
+
+      {keysError && (
+        <div
+          role="alert"
+          className="ui fixed top-3 left-1/2 -translate-x-1/2 z-50 rounded-lg px-3.5 py-2 text-[12.5px] flex items-center gap-3 max-w-[90vw]"
+          style={{ background: "var(--card)", color: "var(--fg)", border: "0.5px solid #e5484d", boxShadow: "0 8px 30px rgba(0,0,0,0.18)" }}
+        >
+          <span>{keysError}</span>
+          {signedIn && /load your saved keys/.test(keysError) && (
+            <button onClick={() => loadKeys()} className="font-medium" style={{ color: "var(--accent)" }}>
+              Retry
+            </button>
+          )}
+          <button onClick={() => setKeysError(null)} aria-label="Dismiss" style={{ color: "var(--muted)" }}>
+            ✕
+          </button>
+        </div>
       )}
 
       {icaOpen && <IcaConnectModal keys={keys} onClose={() => setIcaOpen(false)} onConnect={connectIca} />}

@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isForbiddenPath } from "./redact.mjs";
+import { mayReadOutside } from "./outside.mjs";
 
 /**
  * The orchestrator's Bob roles. Their prompts and tool groups live in
@@ -11,11 +12,32 @@ import { isForbiddenPath } from "./redact.mjs";
  * text says what to look at, so the same four serve any codebase.
  */
 export const ROLES = {
-  explorer: { mode: "orch-explorer", edit: false, maxTurns: 16, timeout: 240_000 },
-  verifier: { mode: "orch-verifier", edit: false, maxTurns: 16, timeout: 240_000 },
-  implementer: { mode: "orch-implementer", edit: true, maxTurns: 30, timeout: 600_000 },
-  reviewer: { mode: "orch-reviewer", edit: false, maxTurns: 20, timeout: 300_000 },
+  explorer: { mode: "orch-explorer", edit: false },
+  verifier: { mode: "orch-verifier", edit: false },
+  implementer: { mode: "orch-implementer", edit: true },
+  reviewer: { mode: "orch-reviewer", edit: false },
 };
+
+/**
+ * How long a role may run: by default, as long as it takes. A count of turns
+ * or minutes measures nothing that matters, and fixed limits cut off runs that
+ * were working (Bob compacts an agent's context on its own, so a long run does
+ * not overflow it). Stopping is the user's: the chat's Stop and Esc in dev
+ * mode's panes cancel the call, which ends the Bob run.
+ *
+ * Optional caps, for whoever wants them:
+ *   ORCHESTRATOR_MAX_TURNS     turns per run
+ *   ORCHESTRATOR_RUN_TIMEOUT   seconds per run
+ * A run that hits a cap keeps its work and its Bob task, so the same agent can
+ * continue (repo.mjs).
+ */
+const positive = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+export const turnCap = () => positive(process.env.ORCHESTRATOR_MAX_TURNS);
+export const timeCap = () => (positive(process.env.ORCHESTRATOR_RUN_TIMEOUT) ? positive(process.env.ORCHESTRATOR_RUN_TIMEOUT) * 1000 : null);
+
+// Bob applies its own default of 100 turns when none is given, so "no cap" is
+// passed as a count no run reaches.
+export const maxTurnsFlag = () => String(turnCap() ?? 1_000_000);
 
 /* ------------------------------------------------------------- installation */
 
@@ -86,14 +108,16 @@ const MAX_CHECK_BYTES = 2 * 1024 * 1024;
  * Returns "verified" (the line exists and holds the quote, within a few lines
  * either way), "line exists" (no quote to compare), or why it failed.
  */
-function checkCitation(workspace, cite) {
+function checkCitation(workspace, cite, grants) {
   const file = String(cite?.file ?? "").trim();
   const line = Number(cite?.line);
   if (!file) return "no file named";
   const full = resolve(workspace, file);
   const rel = relative(workspace, full);
-  if (rel.startsWith("..") || isAbsolute(rel)) return "outside the workspace";
-  if (isForbiddenPath(rel.split(sep).join("/"))) return "protected file, not checked";
+  const outside = rel.startsWith("..") || isAbsolute(rel);
+  // A file outside the workspace is checked only when the run was let read it.
+  if (outside && !mayReadOutside(full, grants)) return "outside the workspace";
+  if (!outside && isForbiddenPath(rel.split(sep).join("/"))) return "protected file, not checked";
   let lines;
   try {
     if (statSync(full).size > MAX_CHECK_BYTES) return "file too large to check";
@@ -110,13 +134,14 @@ function checkCitation(workspace, cite) {
 
 /**
  * Marks every citation in a report — findings[].evidence, results[].evidence,
- * issues[] — with what the check found, and counts them.
+ * issues[] — with what the check found, and counts them. `grants`: the run's
+ * read_outside, whose files are checked like the workspace's.
  */
-export function checkEvidence(data, workspace) {
+export function checkEvidence(data, workspace, grants = []) {
   const counts = { cited: 0, verified: 0 };
   const visit = (cite) => {
     if (!cite || typeof cite !== "object" || !("file" in cite)) return;
-    cite.check = checkCitation(workspace, cite);
+    cite.check = checkCitation(workspace, cite, grants);
     counts.cited++;
     if (cite.check === "verified" || cite.check === "line exists") counts.verified++;
   };

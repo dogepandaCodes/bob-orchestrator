@@ -4,6 +4,7 @@ import type { ProviderId } from "./themes";
 import {
   EFFORT_LABEL,
   adapterFor,
+  type Credential,
   isEffortRejection,
   learnRejection,
   modelsFor,
@@ -17,6 +18,7 @@ import {
 } from "./providers";
 import type { KeyMap } from "./keys";
 import { groundingPrompt, runTool, type Fact, type ToolOutcome } from "./bob";
+import { markStored } from "./sessions";
 
 export interface Turn {
   id: string;
@@ -56,8 +58,8 @@ interface CacheEntry {
 }
 type Cache = Partial<Record<ProviderId, CacheEntry>>;
 
-/** Enough of the key to notice it changed, without storing it twice. */
-const fingerprint = (key: string) => key.slice(-8);
+/** Enough to notice the saved key changed: its last four characters and when it was saved. */
+const fingerprint = (cred: Credential) => `${cred.hint ?? ""}|${cred.updated ?? ""}`;
 
 function readCache(): Cache {
   try {
@@ -82,10 +84,10 @@ function writeCache(cache: Cache): void {
  * out what the key may actually call. Seed the cache from whoever paid that
  * cost first (key verification) so it is not paid twice.
  */
-export function primeModelCache(provider: ProviderId, key: string, models: ModelOption[]): void {
+export function primeModelCache(provider: ProviderId, cred: Credential, models: ModelOption[]): void {
   if (models.length === 0) return;
   const cache = readCache();
-  cache[provider] = { fp: fingerprint(key), at: Date.now(), models };
+  cache[provider] = { fp: fingerprint(cred), at: Date.now(), models };
   writeCache(cache);
 }
 
@@ -98,12 +100,12 @@ export function useModels(keys: KeyMap) {
 
     for (const id of Object.keys(keys) as ProviderId[]) {
       const cred = keys[id];
-      if (!cred?.key) continue;
+      if (!cred) continue;
 
       const hit = cache[id];
       const fresh =
         hit &&
-        hit.fp === fingerprint(cred.key) &&
+        hit.fp === fingerprint(cred) &&
         Date.now() - hit.at < CACHE_TTL &&
         hit.models.length > 0;
 
@@ -119,7 +121,7 @@ export function useModels(keys: KeyMap) {
         .then((models) => {
           if (models.length === 0) return;
           setCatalog((c) => ({ ...c, [id]: models }));
-          primeModelCache(id, cred.key, models);
+          primeModelCache(id, cred, models);
         })
         .catch(() => {
           // A failed catalog is not fatal — the fallback list still sends.
@@ -233,10 +235,31 @@ export function useChat(
     setTurns([]);
   }, [stop]);
 
+  /**
+   * Puts a saved conversation on screen in place of the one there. A call that
+   * was in flight when it was saved will never finish: it shows as stopped, and
+   * a reply that never produced anything is dropped, as when Stop ends a send.
+   */
+  const load = useCallback(
+    (saved: Turn[]) => {
+      stop();
+      const next = saved
+        .filter((t) => !(t.role === "assistant" && t.text.length === 0 && !t.facts?.length))
+        .map((t): Turn =>
+          t.facts?.some((f) => f.status === "running")
+            ? { ...t, facts: t.facts.map((f) => (f.status === "running" ? { ...f, status: "stopped" } : f)) }
+            : t,
+        );
+      markStored(next);
+      setTurns(next);
+    },
+    [stop],
+  );
+
   const send = useCallback(
     async (text: string, provider: ProviderId, model: string, effort?: Effort) => {
       const cred = keys[provider];
-      if (!cred?.key) return;
+      if (!cred) return;
 
       const userTurn: Turn = { id: nextId(), role: "user", text, provider };
       const replyId = nextId();
@@ -264,6 +287,11 @@ export function useChat(
       abortRef.current = ctl;
       setStreaming(true);
 
+      // Stop (and clear and load, through it) aborts this controller; a newer
+      // send only takes over abortRef. An aborted run is a stopped one: it must
+      // not write into anything but the clean-up of its own reply.
+      const live = () => !ctl.signal.aborted;
+
       const patch = (fn: (t: Turn) => Turn) =>
         setTurns((prev) => prev.map((t) => (t.id === replyId ? fn(t) : t)));
       const addNote = (note: string) => patch((t) => ({ ...t, note: t.note ? `${t.note} ${note}` : note }));
@@ -272,7 +300,7 @@ export function useChat(
       let roundText = ""; // this round's words, replayed with its tool calls
       let newParagraph = false;
       const append = (chunk: string) => {
-        if (!chunk) return;
+        if (!chunk || !live()) return;
         roundText += chunk;
         // Words after a tool call answer something new; don't run them on.
         if (newParagraph && written > 0) chunk = `\n\n${chunk}`;
@@ -287,6 +315,7 @@ export function useChat(
       let spent: Usage = {};
       let round: Usage = {};
       const mergeUsage = (u: Usage) => {
+        if (!live()) return;
         for (const [k, v] of Object.entries(u)) {
           if (typeof v === "number") round[k as keyof Usage] = v;
         }
@@ -316,7 +345,9 @@ export function useChat(
           rounds: useTools ? rounds : undefined,
           onText: append,
           onUsage: mergeUsage,
-          onModel: (id) => patch((t) => (t.served === id ? t : { ...t, served: id })),
+          onModel: (id) => {
+            if (live()) patch((t) => (t.served === id ? t : { ...t, served: id }));
+          },
           signal: ctl.signal,
         });
 
@@ -327,6 +358,8 @@ export function useChat(
           try {
             return await request();
           } catch (e) {
+            // A stopped run learns nothing from the failure it was cut off by.
+            if (!live()) throw e;
             const message = errorText(e);
             // A refused effort level must not cost the reply: remember the
             // refusal so the selector stops offering it, and answer at the
@@ -358,7 +391,7 @@ export function useChat(
         let result = await opening();
         for (;;) {
           const calls = useTools ? (result?.toolCalls ?? []) : [];
-          if (calls.length === 0) break;
+          if (calls.length === 0 || !live()) break;
 
           // All at once: a model asks for several in one turn when they are
           // independent — that is the fan-out. The server queues Bob runs past
@@ -386,7 +419,9 @@ export function useChat(
                 ms: Math.round(performance.now() - started),
                 trace: outcome.trace,
               };
-              patch((t) => ({ ...t, facts: (t.facts ?? []).map((f) => (f.id === fact.id ? settled : f)) }));
+              if (live()) {
+                patch((t) => ({ ...t, facts: (t.facts ?? []).map((f) => (f.id === fact.id ? settled : f)) }));
+              }
               return { id: call.id, content: outcome.isError ? `Error: ${outcome.text}` : outcome.text };
             }),
           );
@@ -396,10 +431,11 @@ export function useChat(
           newParagraph = true;
           spent = addUsage(spent, round);
           round = {};
+          if (!live()) break;
           result = await request();
         }
       } catch (e) {
-        if (!isAbort(e)) {
+        if (!isAbort(e) && live()) {
           const message = errorText(e);
           if (!isEffortRejection(message) && !isToolsRejection(message) && isModelRejected(message)) {
             onModelRejected?.(provider, model);
@@ -417,12 +453,16 @@ export function useChat(
         setTurns((prev) =>
           prev.filter((t) => !(t.id === replyId && t.text.length === 0 && !t.facts?.length)),
         );
-        abortRef.current = null;
-        setStreaming(false);
+        // Only the run that still owns the controller clears it: after Stop and
+        // a new send, abortRef and streaming belong to the new run.
+        if (abortRef.current === ctl) {
+          abortRef.current = null;
+          setStreaming(false);
+        }
       }
     },
     [keys, onModelRejected, bob],
   );
 
-  return { turns, streaming, send, stop, clear };
+  return { turns, streaming, send, stop, clear, load };
 }

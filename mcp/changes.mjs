@@ -1,13 +1,15 @@
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { recordAppliedChange } from "./knowledge.mjs";
 
 /**
  * Where the Implementer works: a git worktree per change, cut from the user's
  * working state, never from their files themselves. A change reaches the
- * user's checkout only through applyChange — which no model can call; the user
- * does, from the app.
+ * user's checkout only through applyChange: from the app's Apply button, or by
+ * the orchestrator's apply_change once the reviewer approved exactly the
+ * version being applied (mcp/repo.mjs).
  *
  *   ~/.orchestrator/changes/<id>.json    what the change is and where it stands
  *   ~/.orchestrator/worktrees/<id>/      the Implementer's copy
@@ -24,9 +26,10 @@ const ID = /^c[a-z0-9]{6,24}$/;
 // post-commit hook would run on our behalf with nobody having asked for it.
 const GIT = ["-c", "core.hooksPath=/dev/null"];
 
-function git(args, cwd, input) {
+function git(args, cwd, input, env) {
   return new Promise((done, fail) => {
-    const child = execFile("git", [...GIT, ...args], { cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const opts = { cwd, maxBuffer: 64 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) };
+    const child = execFile("git", [...GIT, ...args], opts, (err, stdout, stderr) => {
       if (err) fail(new Error(String(stderr || err.message).trim().split("\n").slice(-3).join(" ")));
       else done(String(stdout));
     });
@@ -73,9 +76,8 @@ export function openChange(id) {
 
 export const updateChange = (change, patch) => save({ ...change, ...patch, updated: new Date().toISOString() });
 
-/** Newest first. */
-export function listChanges(repo) {
-  const top = repoTop(repo);
+/** Every change in every repo, newest first. */
+export function listAllChanges() {
   let files = [];
   try {
     files = readdirSync(CHANGES).filter((f) => f.endsWith(".json"));
@@ -90,8 +92,14 @@ export function listChanges(repo) {
         return null;
       }
     })
-    .filter((c) => c && c.repo === top)
+    .filter(Boolean)
     .sort((a, b) => String(b.created).localeCompare(String(a.created)));
+}
+
+/** The changes in one repo, newest first. */
+export function listChanges(repo) {
+  const top = repoTop(repo);
+  return listAllChanges().filter((c) => c.repo === top);
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -117,21 +125,42 @@ async function escapingLinks(worktree) {
 }
 
 /**
- * Cuts a worktree from the working state at `repo` — staged and unstaged
- * changes to tracked files included, via `git stash create`, which records them
- * without touching the checkout. Untracked files are not carried over.
+ * The working state at `top` as a commit, without touching the checkout or
+ * the user's index: HEAD's tree, plus staged and unstaged edits, plus untracked
+ * files git doesn't ignore — new files the user hasn't committed are often
+ * exactly the ones a change is about. Built in an index file of its own. HEAD
+ * itself when nothing differs; a parentless commit in a repo with no commits.
  */
-export async function createChange(repo, task) {
+async function workingState(top) {
+  const index = join(tmpdir(), `orchestrator-index-${process.pid}-${Date.now().toString(36)}`);
+  const env = { GIT_INDEX_FILE: index };
+  try {
+    let head = null;
+    try {
+      head = (await git(["rev-parse", "--verify", "HEAD"], top)).trim();
+    } catch {
+      // no commits yet
+    }
+    if (head) await git(["read-tree", head], top, undefined, env);
+    await git(["add", "-A"], top, undefined, env);
+    const tree = (await git(["write-tree"], top, undefined, env)).trim();
+    if (head && tree === (await git(["rev-parse", `${head}^{tree}`], top)).trim()) return head;
+    const commit = ["-c", "user.name=Orchestrator", "-c", "user.email=orchestrator@localhost", "commit-tree", tree, ...(head ? ["-p", head] : []), "-m", "Working state for an orchestrator change"];
+    return (await git(commit, top)).trim();
+  } finally {
+    rmSync(index, { force: true });
+  }
+}
+
+/**
+ * Cuts a worktree from the working state at `repo`, untracked files included
+ * (see workingState). `origin` is the conversation that asked for it,
+ * { kind: "chat" | "dev", id }, or null when the caller didn't say.
+ */
+export async function createChange(repo, task, origin = null) {
   const top = repoTop(repo);
   if (!top) throw new Error(`${repo} is not a git repository, and the Implementer needs one to work in a copy of it.`);
-  let base = (await git(["stash", "create"], top)).trim();
-  if (!base) {
-    try {
-      base = (await git(["rev-parse", "HEAD"], top)).trim();
-    } catch {
-      throw new Error("The repository has no commits yet; make one so the Implementer has something to copy.");
-    }
-  }
+  const base = await workingState(top);
 
   const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const branch = `orchestrator/${id}`;
@@ -155,6 +184,7 @@ export async function createChange(repo, task) {
     branch,
     base,
     task,
+    origin,
     status: "open",
     created: now,
     updated: now,
@@ -175,11 +205,23 @@ export async function commitRound(change, round) {
   return true;
 }
 
+/** The commit the change is at now: what a review saw, and what an apply must match. */
+export const changeHead = async (change) => (await git(["rev-parse", "HEAD"], change.worktree)).trim();
+
 /** The whole change against the state it was cut from. */
-export async function diffChange(change) {
+export async function diffChange(change, paths = []) {
+  // git run in a folder that is gone says only "spawn git ENOENT".
+  if (!existsSync(change.worktree)) {
+    throw new Error(
+      `Change ${change.id}'s worktree is gone (${change.worktree}), so its diff can't be read: an apply may have been cut short after writing its files. ` +
+        "Check whether its edits are already in the files; either way, discard it from the app's Changes.",
+    );
+  }
+  // `paths`: only these files (show_change); none, the whole change.
+  const only = paths.length ? ["--", ...paths] : [];
   const [patch, numstat] = await Promise.all([
-    git(["diff", "--binary", change.base, "HEAD"], change.worktree),
-    git(["diff", "--numstat", change.base, "HEAD"], change.worktree),
+    git(["diff", "--binary", change.base, "HEAD", ...only], change.worktree),
+    git(["diff", "--numstat", change.base, "HEAD", ...only], change.worktree),
   ]);
   const files = numstat
     .trim()
@@ -209,22 +251,138 @@ async function removeWorktree(change) {
 
 /**
  * Applies the change to the user's checkout as uncommitted edits, for them to
- * read and commit themselves. The user's call, never a model's.
+ * read and commit themselves. Called from the app's Apply button, or by
+ * apply_change after an approval — which checks the approval first.
  */
+/** git, its output as bytes (file contents exactly as stored). A failure keeps git's exit code as `code`. */
+function gitBytes(args, cwd) {
+  return new Promise((done, fail) => {
+    execFile("git", [...GIT, ...args], { cwd, encoding: "buffer", maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) fail(Object.assign(new Error(String(stderr || err.message).trim().split("\n").slice(-3).join(" ")), { code: err.code }));
+      else done(stdout);
+    });
+  });
+}
+
+/** git merge-file on three versions of a file: the merge, or null when the same lines changed both ways. */
+async function mergeFile(mine, base, theirs) {
+  const dir = mkdtempSync(join(tmpdir(), "orchestrator-merge-"));
+  try {
+    const [m, b, t] = ["mine", "base", "theirs"].map((n) => join(dir, n));
+    writeFileSync(m, mine);
+    writeFileSync(b, base);
+    writeFileSync(t, theirs);
+    try {
+      return await gitBytes(["merge-file", "-p", m, b, t], dir);
+    } catch (e) {
+      // merge-file exits with the number of conflicts; below 0 is an error.
+      if (typeof e.code === "number" && e.code > 0) return null;
+      throw e;
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The change merged into the user's files one file at a time, against the
+ * change's base, for when its patch no longer applies because lines near its
+ * edits changed since it was made (the user's own edits, another change
+ * applied first). All or nothing: a file whose same lines changed both ways,
+ * added or deleted on one side and edited on the other, or binary and edited
+ * both ways, and nothing is written. Unlike `git apply --3way` it leaves the
+ * index alone, so unstaged edits in those files don't stop it. Content only:
+ * a mode change is not carried. → the paths that needed merging, or null.
+ */
+async function mergeInto(change) {
+  const listing = await git(["diff", "--name-status", "--no-renames", "-z", change.base, "HEAD"], change.worktree);
+  const fields = listing.split("\0").filter(Boolean);
+  const blob = (rev, path) => gitBytes(["show", `${rev}:${path}`], change.worktree);
+  const same = (a, b) => (a === null ? b === null : b !== null && a.equals(b));
+  const writes = [];
+  const merged = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [status, path] = [fields[i], fields[i + 1]];
+    const target = join(change.repo, path);
+    const mine = existsSync(target) ? readFileSync(target) : null;
+    const base = status === "A" ? null : await blob(change.base, path);
+    const theirs = status === "D" ? null : await blob("HEAD", path);
+    if (same(mine, theirs)) continue; // already as the change has it
+    if (same(mine, base)) {
+      writes.push([target, theirs]); // not touched here since: the change's version
+      continue;
+    }
+    if (mine === null || base === null || theirs === null) return null;
+    if ([mine, base, theirs].some((b) => b.includes(0))) return null;
+    const out = await mergeFile(mine, base, theirs);
+    if (!out) return null;
+    writes.push([target, out]);
+    merged.push(path);
+  }
+  for (const [target, content] of writes) {
+    if (content === null) rmSync(target, { force: true });
+    else {
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content);
+    }
+  }
+  return merged;
+}
+
 export async function applyChange(id) {
   const change = openChange(id);
   const { patch, files } = await diffChange(change);
   if (!patch.trim()) throw new Error("The change is empty — there is nothing to apply.");
+  let merged = [];
   try {
     await git(["apply", "--whitespace=nowarn", "-"], change.repo, patch);
   } catch (e) {
-    throw new Error(
-      `It no longer applies cleanly — the files it touches changed since it was made (${e.message}). ` +
-        `To merge it by hand: git -C "${change.repo}" diff ${change.base.slice(0, 12)} ${change.branch} | git -C "${change.repo}" apply --3way`,
-    );
+    // git apply writes nothing when it fails; merging file by file goes through unless the same lines changed.
+    merged = await mergeInto(change).catch(() => null);
+    if (!merged) {
+      throw new Error(
+        `It no longer applies: lines it changes were also changed since it was made (${e.message}). ` +
+          "Nothing was written. It stays under Changes in the app to merge by hand, or the team can redo it on top of the current files.",
+      );
+    }
   }
-  await removeWorktree(change);
-  return updateChange(change, { status: "applied", applied: files.map((f) => f.file) });
+  // Every knowledge-graph page the change touched waits, highlighted, for the user's review.
+  let knowledgeUpdates = 0;
+  try {
+    knowledgeUpdates = recordAppliedChange(change, patch).length;
+  } catch (e) {
+    process.stderr.write(`[orchestrator] knowledge updates not recorded for ${change.id}: ${e.message}\n`);
+  }
+  // The change is in the user's files: say so before the cleanup, which an
+  // interrupted process could leave half done (tidyChanges finishes it).
+  const done = updateChange(change, { status: "applied", applied: files.map((f) => f.file), merged, knowledgeUpdates });
+  await removeWorktree(change).catch((e) => process.stderr.write(`[orchestrator] worktree of ${change.id} left for later: ${e.message}\n`));
+  return done;
+}
+
+/**
+ * Removes what applied and discarded changes left behind: a worktree or an
+ * orchestrator/<id> branch, from a process stopped mid-cleanup. Run once when
+ * the server starts; quiet, and never throws.
+ */
+export async function tidyChanges() {
+  const finished = new Map();
+  for (const c of listAllChanges()) {
+    if (c.status === "open" || !c.repo || !c.branch) continue;
+    if (!finished.has(c.repo)) finished.set(c.repo, []);
+    finished.get(c.repo).push(c);
+  }
+  for (const [repo, changes] of finished) {
+    let branches;
+    try {
+      branches = new Set((await git(["branch", "--list", "orchestrator/*", "--format=%(refname:short)"], repo)).split("\n").filter(Boolean));
+    } catch {
+      continue; // the repo moved or is gone
+    }
+    for (const c of changes) {
+      if (existsSync(c.worktree) || branches.has(c.branch)) await removeWorktree(c).catch(() => {});
+    }
+  }
 }
 
 export async function discardChange(id) {

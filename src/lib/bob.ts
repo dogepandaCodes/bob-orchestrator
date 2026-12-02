@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ToolCall, ToolSpec } from "./providers";
+import { currentSessionId } from "./sessions";
+import type { TermSession } from "./term";
+import { termSocket } from "./term";
 
 /**
  * The page's way to Bob: the dev server's /bob-api bridge, which speaks MCP to
@@ -15,6 +18,8 @@ export interface BobChange {
   id: string;
   status: "open" | "applied" | "discarded";
   task: string;
+  /** The conversation that asked for it: a browser chat's id or a dev-mode conversation's. Null for older changes. */
+  origin: { kind: "chat" | "dev"; id: string } | null;
   created: string;
   updated: string;
   rounds: number;
@@ -87,7 +92,7 @@ export interface BobStatus {
 
 /** `_meta["orchestrator/trace"]`: who answered, and what the filter did. */
 export interface BobTrace {
-  source?: "bob" | "scanner";
+  source?: "bob" | "scanner" | "git" | "knowledge";
   /** The repo the call read — fixed when it started, whatever happened after. */
   repo?: string;
   security?: SecurityLevel;
@@ -103,6 +108,8 @@ export interface BobTrace {
   task_id?: string;
   change_id?: string;
   round?: number;
+  /** Where the call left the change — apply_change says "applied". */
+  change_status?: "open" | "applied" | "discarded";
   verdict?: "approve" | "changes_requested" | null;
   /** Citations in the report, and how many held up against the code. */
   cited?: number;
@@ -201,7 +208,8 @@ export async function runTool(call: ToolCall, signal?: AbortSignal): Promise<Too
   } catch {
     return { text: `The arguments were not valid JSON: ${call.args.slice(0, 200)}`, isError: true };
   }
-  const result = await post<any>("/call", { name: call.name, arguments: args }, signal);
+  // The chat's id goes along, so a change this call makes records which conversation asked for it.
+  const result = await post<any>("/call", { name: call.name, arguments: args, session: currentSessionId() }, signal);
   const text =
     (result?.content ?? [])
       .filter((c: any) => c?.type === "text")
@@ -282,6 +290,164 @@ export function useSkills(repo?: string) {
   return { data, error, reload, setAuto, setRolesUseSkills, create, update, read };
 }
 
+/** Dev mode — the orchestrator's CLI and its Bob team in terminals in this page (mcp/term/). */
+export type HackerCliId = "claude" | "codex" | "opencode";
+
+export interface HackerCli {
+  name: string;
+  installed: boolean;
+  install: string;
+  auth: ("ica" | "login")[];
+  agentKey: "claude-code" | "codex" | "opencode" | null;
+  /** What the CLI offers with its own account, the first being the start. Empty for OpenCode, and for Codex when its models cache can't be read. */
+  own?: OwnModel[];
+  /** The effort levels a key's models generally take with this CLI. */
+  icaEfforts?: string[];
+}
+
+export interface OwnModel {
+  id: string;
+  label: string;
+  /** The reasoning-effort levels the model takes; none when it takes none. */
+  efforts: string[];
+  defaultEffort?: string;
+}
+
+export type HackerAuth =
+  | { kind: "login"; model?: string; effort?: string }
+  | { kind: "ica"; key: string; gateway: string; model?: string; effort?: string };
+
+export interface HackerStatus {
+  clis: Record<HackerCliId, HackerCli>;
+  session: TermSession;
+}
+
+export type HackerActResult = { ok: true } | { ok: false; error: string };
+
+/** One dev-mode conversation — mcp/devsessions.mjs, as `orchestrator/sessions` lists it. */
+export interface DevSession {
+  id: string;
+  kind: "dev";
+  repo: string;
+  /** The repo folder's name. */
+  repoName: string;
+  cli: HackerCliId;
+  cliName: string;
+  auth: { kind: "ica" | "login"; model: string | null; effort: string | null; gateway?: string };
+  /** The id the CLI keeps the conversation under; null until known. */
+  conversation: string | null;
+  created: number;
+  updated: number;
+  /** A Claude Code conversation's first message, shortened; null for the others, and until found. */
+  title: string | null;
+  summary: { title: string; text: string; at: number } | null;
+  /** The conversation can be reopened with `open`'s `resume`. */
+  resumable: boolean;
+}
+
+/** A change a conversation led to. */
+export interface SessionChange {
+  id: string;
+  status: BobChange["status"];
+  task: string;
+  repo: string;
+  created: string;
+}
+
+export interface DevSessionList {
+  /** Newest used first, every repo. */
+  sessions: DevSession[];
+  /** By conversation id — browser chats' (`s…`) and dev-mode ones (`d…`), any repo. */
+  changesBySession: Record<string, SessionChange[]>;
+}
+
+export const listDevSessions = () => fetch(`${API}/sessions`).then((r) => parse<DevSessionList>(r));
+
+/** The conversation's text for a model to summarise; `blocked` when Private mode held it back. */
+export const devSessionExcerpt = (id: string) => post<{ id: string; text: string | null; blocked?: true }>("/sessions/excerpt", { id });
+
+export const setDevSessionSummary = (id: string, title: string, text: string) =>
+  post<{ session: DevSession }>("/sessions/summary", { id, title, text });
+
+/** Forgets the conversation in this app; the CLI's own copy stays. */
+export const deleteDevSession = (id: string) => post<DevSessionList>("/sessions/delete", { id });
+
+/**
+ * Dev mode: which CLIs are installed, whether a session is open, and
+ * opening and closing it. The terminals themselves stream over the WebSocket
+ * in lib/term.ts; this is the slow, request-shaped part.
+ */
+export function useHacker() {
+  const [status, setStatus] = useState<HackerStatus | null>(null);
+  const [busy, setBusy] = useState<"open" | "close" | "model" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const next = await fetch(`${API}/hacker`).then((r) => parse<HackerStatus>(r));
+      setStatus(next);
+      return next;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return null;
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refresh]);
+
+  /** Resolves the outcome of the action with its error message on failure. */
+  const act = useCallback(
+    async (kind: "open" | "close" | "model", run: () => Promise<unknown>): Promise<HackerActResult> => {
+      setBusy(kind);
+      setError(null);
+      let outcome: HackerActResult;
+      try {
+        await run();
+        outcome = { ok: true };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        outcome = { ok: false, error: msg };
+      } finally {
+        setBusy(null);
+        await refresh();
+      }
+      return outcome;
+    },
+    [refresh],
+  );
+
+  // The page's terminal colours go along, so the programs start out matching the app.
+  // `resume`: the id of a past dev-mode conversation to reopen instead of starting a new one.
+  const open = useCallback(
+    (cli: HackerCliId, auth: HackerAuth, resume?: string) =>
+      act("open", () => post("/hacker/open", { cli, auth, appearance: termSocket.appearance ?? undefined, resume })),
+    [act],
+  );
+  const close = useCallback(() => act("close", () => post("/hacker/close", {})), [act]);
+  /**
+   * Restarts the orchestrator's CLI on another model and/or effort (null: none), in
+   * the same conversation. Resolves the session as it is then, or null when it failed.
+   */
+  const setModelEffort = useCallback(
+    async (change: { model?: string; effort?: string | null }) => {
+      let session = null as TermSession | null;
+      await act("model", async () => {
+        session = await post<TermSession>("/hacker/model", change);
+      });
+      return session;
+    },
+    [act],
+  );
+
+  return { status, busy, error, setError, open, close, setModelEffort, refresh };
+}
+
 export function useBob() {
   const [status, setStatus] = useState<BobStatus | null>(null);
   const [specs, setSpecs] = useState<ToolSpec[]>([]);
@@ -331,7 +497,7 @@ export function useBob() {
     setStatus((s) => (s ? { ...s, changes } : s));
   }, []);
 
-  /** The user's call, never a model's: writes the change into their checkout. */
+  /** The user's own Apply and Discard. The orchestrator applies approved changes itself, through apply_change. */
   const decideChange = useCallback(async (id: string, decision: "apply" | "discard") => {
     const { changes } = await post<{ changes: BobChange[] }>(`/changes/${decision}`, { id });
     setStatus((s) => (s ? { ...s, changes } : s));

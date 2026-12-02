@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PROVIDERS, PROVIDER_ORDER, type ProviderId } from "../lib/themes";
-import { ADAPTERS, type Credential } from "../lib/providers";
-import { primeModelCache } from "../lib/useChat";
+import { ADAPTERS, type Credential, type ModelOption } from "../lib/providers";
 import { ProviderBadge } from "./Logos";
 
 /**
@@ -22,7 +21,7 @@ function describeKeyError(e: unknown, label: string): string {
   if (isWorkspaceScopeError(e)) {
     return `This key works across your whole organization, so ${label} needs to know which workspace to bill and run against.`;
   }
-  if (/could not reach the API/i.test(msg)) {
+  if (/couldn't reach the app's server|no answer came back/i.test(msg)) {
     return `Could not reach ${label}. Check your connection — the key was not saved.`;
   }
   if (
@@ -44,7 +43,8 @@ export function ConnectModal({
 }: {
   connected: ProviderId[];
   onClose: () => void;
-  onConnect: (id: ProviderId, cred: Credential) => void;
+  /** Saves the checked key to the account, with the catalog the check already resolved. */
+  onConnect: (id: ProviderId, cred: Credential, models: ModelOption[]) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<ProviderId | null>(null);
   const [key, setKey] = useState("");
@@ -63,7 +63,9 @@ export function ConnectModal({
   /**
    * Keys are proven before they are stored — listing models is a cheap
    * authenticated GET, so a bad key fails here instead of surfacing as a
-   * red bubble halfway through someone's first conversation.
+   * red bubble halfway through someone's first conversation. The check runs
+   * through the app's server like every request; then the key is saved to the
+   * account, and the page keeps only its last four characters.
    */
   async function verify() {
     if (!selected || !adapter || !canSubmit) return;
@@ -83,10 +85,9 @@ export function ConnectModal({
         setError(`${adapter.label} accepted the key but offered no usable models.`);
         return;
       }
-      // Reuse the catalog this check already resolved — for Gemini that
-      // included probing every model, which is not worth doing twice.
-      primeModelCache(selected, cred.key, models);
-      onConnect(selected, cred);
+      // The catalog this check resolved goes along — for Gemini that included
+      // probing every model, which is not worth doing twice.
+      await onConnect(selected, cred, models);
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") return;
       // Reveal the workspace field rather than calling a good key bad.

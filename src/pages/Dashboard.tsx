@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PROVIDERS, type ProviderId } from "../lib/themes";
 import { getConnection, barColor, type Connection } from "../lib/data";
-import { maskKey, type KeyMap } from "../lib/keys";
+import { maskHint, type KeyMap } from "../lib/keys";
 import { icaServerOf, icaUsageLink } from "../lib/ica";
 import { ProviderBadge } from "../components/Logos";
 import { CornerMark } from "../components/CornerMark";
@@ -105,12 +105,13 @@ function ProviderCard({
 
 function EditModal({
   conn,
-  apiKey,
+  hint,
   onClose,
   onDisconnect,
 }: {
   conn: Connection;
-  apiKey: string;
+  /** The saved key's last four characters: the page never gets the key back. */
+  hint?: string;
   onClose: () => void;
   onDisconnect: () => void;
 }) {
@@ -129,8 +130,11 @@ function EditModal({
         </div>
         <label className="text-[11px] font-medium block mb-1.5" style={{ color: "var(--muted)" }}>API key</label>
         <div className="w-full rounded-lg px-3 py-2 text-[13px] mono" style={{ background: "var(--surface)", color: "var(--muted)", border: "0.5px solid var(--border)" }}>
-          {maskKey(apiKey)}
+          {maskHint(hint)}
         </div>
+        <p className="text-[11px] mt-1.5" style={{ color: "var(--muted)" }}>
+          Saved to your account, encrypted. To change it, disconnect and connect again.
+        </p>
         <div className="flex gap-2 mt-5">
           <button onClick={onDisconnect} className="rounded-lg px-3 py-2 text-[13px] font-medium transition-colors" style={{ color: "#e5484d", border: "0.5px solid var(--border)" }}>Disconnect</button>
           <button onClick={onClose} className="flex-1 rounded-lg py-2 text-[13px] font-medium" style={{ background: "var(--accent)", color: "var(--accent-fg)" }}>Done</button>
@@ -150,6 +154,8 @@ export function Dashboard({
   onConnect,
   onConnectIca,
   onDisconnect,
+  signedIn,
+  locked = false,
 }: {
   /** Null until the user connects something — nothing is preselected. */
   active: ProviderId | null;
@@ -162,6 +168,10 @@ export function Dashboard({
   onConnect: () => void;
   onConnectIca: () => void;
   onDisconnect: (id: ProviderId) => void;
+  /** Connections belong to the account: signed out, there are none to show. */
+  signedIn: boolean;
+  /** A reply is streaming: switching is held, as on the chat's account dial. */
+  locked?: boolean;
 }) {
   const [editing, setEditing] = useState<Connection | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -203,7 +213,23 @@ export function Dashboard({
               {accountOpen && (
                 <div className="absolute top-full left-0 mt-1.5 min-w-[180px] rounded-lg p-1 z-20" style={{ background: "var(--card)", border: "0.5px solid var(--border)", boxShadow: "0 8px 30px rgba(0,0,0,0.18)" }}>
                   {connected.map((id) => (
-                    <button key={id} onClick={() => { onSetActive(id); setAccountOpen(false); }} className="w-full text-left rounded-md px-2.5 py-1.5 text-[13px] flex items-center gap-2 hover:opacity-80" style={{ color: "var(--fg)", background: id === active ? "var(--surface)" : "transparent" }}>
+                    <button
+                      key={id}
+                      aria-disabled={locked && id !== active}
+                      title={locked && id !== active ? "Wait for the reply to finish" : undefined}
+                      onClick={() => {
+                        if (locked && id !== active) return;
+                        onSetActive(id);
+                        setAccountOpen(false);
+                      }}
+                      className="w-full text-left rounded-md px-2.5 py-1.5 text-[13px] flex items-center gap-2 hover:opacity-80"
+                      style={{
+                        color: "var(--fg)",
+                        background: id === active ? "var(--surface)" : "transparent",
+                        opacity: locked && id !== active ? 0.35 : 1,
+                        cursor: locked && id !== active ? "not-allowed" : "pointer",
+                      }}
+                    >
                       <ProviderBadge id={id} size={20} />
                       {PROVIDERS[id].name}
                     </button>
@@ -226,7 +252,9 @@ export function Dashboard({
 
         {conns.length === 0 ? (
           <div className="text-center py-20 ui">
-            <p className="text-[13px]" style={{ color: "var(--muted)" }}>No providers connected yet.</p>
+            <p className="text-[13px]" style={{ color: "var(--muted)" }}>
+              {signedIn ? "No providers connected yet." : "Sign in to see and connect your providers."}
+            </p>
           </div>
         ) : (
           <>
@@ -247,7 +275,7 @@ export function Dashboard({
       {editing && (
         <EditModal
           conn={editing}
-          apiKey={keys[editing.id]?.key ?? ""}
+          hint={keys[editing.id]?.hint}
           onClose={() => setEditing(null)}
           onDisconnect={() => {
             onDisconnect(editing.id);

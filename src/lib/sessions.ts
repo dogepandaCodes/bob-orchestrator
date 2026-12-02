@@ -12,6 +12,8 @@ import type { Turn } from "./useChat";
  */
 export interface SavedSession {
   id: string;
+  /** Marks a browser chat among the dev-mode records the Context page lists beside it. */
+  kind?: "chat";
   /** The first thing the user asked, shortened. */
   title: string;
   created: number;
@@ -20,6 +22,8 @@ export interface SavedSession {
   trail: ProviderId[];
   /** The repo Bob was working in. */
   repo?: { path: string; name: string };
+  /** A model's summary of the conversation, as dev-mode records have it. Autosave never writes it. */
+  summary?: { title: string; text: string; at: number } | null;
   turns: Turn[];
 }
 
@@ -51,7 +55,56 @@ async function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => I
   });
 }
 
-export const saveSession = (session: SavedSession) => run("readwrite", (s) => s.put(session)).then(() => undefined);
+// Turn lists that match what is stored: restored from a record, or written to
+// one. Saving such a list again would only move the record's `updated`.
+const stored = new WeakSet<Turn[]>();
+
+export const markStored = (turns: Turn[]) => void stored.add(turns);
+
+export const isStored = (turns: Turn[]) => stored.has(turns);
+
+/**
+ * Autosave rebuilds the whole record, so what it doesn't know is kept from the
+ * stored one: when the chat began, the repo it was begun in, and its summary.
+ */
+export async function saveSession(session: SavedSession): Promise<void> {
+  const store = (await db()).transaction(STORE, "readwrite").objectStore(STORE);
+  await new Promise<void>((ok, fail) => {
+    const read = store.get(session.id);
+    read.onerror = () => fail(read.error ?? new Error("IndexedDB request failed."));
+    read.onsuccess = () => {
+      const old = read.result as SavedSession | undefined;
+      const write = store.put(
+        old ? { ...session, created: old.created, repo: old.repo ?? session.repo, summary: old.summary ?? session.summary } : session,
+      );
+      write.onsuccess = () => {
+        markStored(session.turns);
+        ok();
+      };
+      write.onerror = () => fail(write.error ?? new Error("IndexedDB request failed."));
+    };
+  });
+}
+
+/**
+ * Writes only the summary onto the stored record. `updated`, `turns` and the
+ * rest stay as they are, and no turn list is marked or unmarked, so a summary
+ * never reads as the chat having been used. Nothing happens when the record is gone.
+ */
+export async function saveSessionSummary(id: string, summary: NonNullable<SavedSession["summary"]>): Promise<void> {
+  const store = (await db()).transaction(STORE, "readwrite").objectStore(STORE);
+  await new Promise<void>((ok, fail) => {
+    const read = store.get(id);
+    read.onerror = () => fail(read.error ?? new Error("IndexedDB request failed."));
+    read.onsuccess = () => {
+      const old = read.result as SavedSession | undefined;
+      if (!old) return ok();
+      const write = store.put({ ...old, summary });
+      write.onsuccess = () => ok();
+      write.onerror = () => fail(write.error ?? new Error("IndexedDB request failed."));
+    };
+  });
+}
 
 export const loadSession = (id: string) => run<SavedSession | undefined>("readonly", (s) => s.get(id));
 
@@ -66,24 +119,33 @@ export const deleteSession = (id: string) => run("readwrite", (s) => s.delete(id
 // The tab's current session survives reloads of the same tab, so a reload
 // keeps writing to one record instead of starting a duplicate.
 const CURRENT = "orchestrator.session";
+// Where the id lives when sessionStorage is blocked: until the page reloads.
+let memory: string | null = null;
 
 export function currentSessionId(): string {
   try {
     const id = sessionStorage.getItem(CURRENT);
     if (id) return id;
   } catch {
-    // private windows; a fresh id per load is the fallback
+    // private windows; the id then lasts until the page is reloaded
+    if (memory) return memory;
   }
   return startSessionId();
 }
 
-export function startSessionId(): string {
-  const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+/** Makes `id` the tab's current session: a resumed chat keeps saving to its own record. */
+export function adoptSessionId(id: string): void {
+  memory = id;
   try {
     sessionStorage.setItem(CURRENT, id);
   } catch {
     // as above
   }
+}
+
+export function startSessionId(): string {
+  const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  adoptSessionId(id);
   return id;
 }
 

@@ -6,6 +6,7 @@ import { Readable } from 'node:stream'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { IncomingMessage } from 'node:http'
+import { closeHacker, hackerStatus, openHacker, pipeUpgrade, setHackerModel } from './mcp/term/bridge.mjs'
 
 import siteConfiguration from './.figma/make/site.json'
 
@@ -507,7 +508,7 @@ function icaGatewayProxy(): Plugin {
  *
  *   GET  /bob-api/status     repo, security level, Bob Shell state
  *   GET  /bob-api/tools      tools/list
- *   POST /bob-api/call       { name, arguments }  -> tools/call
+ *   POST /bob-api/call       { name, arguments, session? } -> tools/call (session: the chat's or dev-mode conversation's id, passed as _meta)
  *   POST /bob-api/security   { level }            -> orchestrator/setSecurity
  *   GET  /bob-api/changes                         -> orchestrator/changes
  *   POST /bob-api/changes/apply    { id }         -> orchestrator/applyChange
@@ -520,16 +521,30 @@ function icaGatewayProxy(): Plugin {
  *   POST /bob-api/skills/create    { scope, name, description, body } -> orchestrator/createSkill
  *   POST /bob-api/skills/update    { path, description, body }        -> orchestrator/updateSkill
  *   POST /bob-api/skills/roles     { enabled }    -> orchestrator/setRolesUseSkills
+ *   GET  /bob-api/knowledge?repo=…                -> orchestrator/knowledge (the repo's knowledge graphs)
+ *   POST /bob-api/knowledge/read   { repo, path } -> orchestrator/readKnowledge (one page's Markdown)
+ *   POST /bob-api/knowledge/approve { repo, id? } -> orchestrator/approveKnowledge (one update, or all)
+ *   GET  /bob-api/sessions                        -> orchestrator/sessions (dev-mode conversation history, and the changes each led to)
+ *   POST /bob-api/sessions/excerpt { id }         -> orchestrator/sessionExcerpt (the conversation's text, through the security filter)
+ *   POST /bob-api/sessions/summary { id, title, text } -> orchestrator/setSessionSummary
+ *   POST /bob-api/sessions/delete  { id }         -> orchestrator/deleteSession (this app's record only)
+ *   GET  /bob-api/hacker                          -> dev mode: CLIs installed, the open session
+ *   POST /bob-api/hacker/open      { cli, auth, appearance?, resume? } -> open it in the current repo (mcp/term/host.mjs); resume: a conversation record's id to reopen
+ *   POST /bob-api/hacker/close                    -> close it
+ *   POST /bob-api/hacker/model     { model?, effort? } -> restart the orchestrator's CLI on another model and/or effort
+ *   WS   /bob-api/term                            -> dev mode's terminals, proxied to the host
  *
  * This reads the user's repository, so it answers this machine only: a
  * loopback peer, a localhost Host header (DNS rebinding), and no page from
  * another origin (any site open in another tab could otherwise POST here).
  */
 function bobBridge(): Plugin {
-  // The slowest role (the Implementer) gives up at 600 s; leave room for its
-  // answer, and for a call that waited its turn behind other Bob runs.
-  const CALL_TIMEOUT = 900_000
+  // Tool calls get no time limit: Bob runs take as long as they take
+  // (mcp/roles.mjs), and the chat's Stop button cancels one.
+  const CALL_TIMEOUT = 0
   const QUICK_TIMEOUT = 15_000
+  // How long a retired copy of the MCP server may take to finish what it was doing.
+  const RETIRE_MS = 120_000
 
   type Pending = { resolve: (value: any) => void; reject: (error: Error) => void }
   type Conn = { proc: ChildProcess; pending: Map<number, Pending>; ready: Promise<void> }
@@ -562,10 +577,9 @@ function bobBridge(): Plugin {
             reject(error)
           }
           const onAbort = () => cancel(abortError(), 'The page closed the request.')
-          const timer = setTimeout(
-            () => cancel(new Error(`${method} got no answer within ${timeout / 1000} s.`), 'Timed out.'),
-            timeout,
-          )
+          const timer = timeout
+            ? setTimeout(() => cancel(new Error(`${method} got no answer within ${timeout / 1000} s.`), 'Timed out.'), timeout)
+            : undefined
           signal?.addEventListener('abort', onAbort, { once: true })
           c.pending.set(id, {
             resolve: (value) => (finish(), resolve(value)),
@@ -626,12 +640,34 @@ function bobBridge(): Plugin {
         return call(c, method, params, signal, timeout)
       }
 
-      server.httpServer?.on('close', () => conn?.proc.kill())
+      // Done with this copy: requests from here on start a fresh one, and this
+      // one is told to finish (its input closed), not killed. It lets the work
+      // in hand finish and answer, then exits: a kill could stop an apply
+      // halfway, its files written but its record not, when the apply itself
+      // edits mcp/ (which retires the copy, and restarts Vite). Its Bob runs
+      // stop. Killed only if it is still there after RETIRE_MS.
+      const retire = (c: Conn | null) => {
+        if (!c) return
+        if (conn === c) conn = null
+        c.proc.stdin?.end()
+        setTimeout(() => c.proc.kill(), RETIRE_MS).unref()
+      }
+
+      server.httpServer?.on('close', () => retire(conn))
+
+      // Dev mode's terminals: the page's WebSocket goes to the terminal host
+      // after the same local-only checks as every route here. A browser always
+      // sends Origin on a WebSocket, and it must be this page.
+      server.httpServer?.on('upgrade', (req: IncomingMessage, socket, head: Buffer) => {
+        if ((req.url ?? '').split('?')[0] !== '/bob-api/term') return
+        if (!isLocalRequest(req) || !req.headers.origin) return void socket.destroy()
+        pipeUpgrade(req, socket, head).catch(() => socket.destroy())
+      })
       // The page never imports mcp/, so HMR won't notice an edit there — retire
       // the running copy instead, and the next request starts the new code.
       const mcpDir = path.dirname(script) + path.sep
       server.watcher.on('change', (file) => {
-        if (file.startsWith(mcpDir) && file.endsWith('.mjs')) conn?.proc.kill()
+        if (file.startsWith(mcpDir) && file.endsWith('.mjs')) retire(conn)
       })
 
       server.middlewares.use('/bob-api', async (req, res) => {
@@ -659,8 +695,20 @@ function bobBridge(): Plugin {
           if (req.method === 'GET' && route === '/changes') {
             return reply(200, await rpc('orchestrator/changes', undefined, ctl.signal))
           }
+          if (req.method === 'GET' && route === '/sessions') {
+            return reply(200, await rpc('orchestrator/sessions', undefined, ctl.signal))
+          }
           if (req.method === 'GET' && route === '/skills') {
             return reply(200, await rpc('orchestrator/skills', undefined, ctl.signal))
+          }
+          if (req.method === 'GET' && route === '/knowledge') {
+            const repo = new URL(req.url ?? '/', 'http://localhost').searchParams.get('repo')
+            return reply(200, await rpc('orchestrator/knowledge', repo ? { repo } : undefined, ctl.signal))
+          }
+          // Dev mode's terminals live in their own host process
+          // (mcp/term/host.mjs); these open and close its session.
+          if (req.method === 'GET' && route === '/hacker') {
+            return reply(200, await hackerStatus())
           }
           const SKILL_METHODS: Record<string, string> = {
             '/skills/read': 'orchestrator/readSkill',
@@ -669,7 +717,13 @@ function bobBridge(): Plugin {
             '/skills/update': 'orchestrator/updateSkill',
             '/skills/roles': 'orchestrator/setRolesUseSkills',
           }
-          const POSTS = ['/call', '/security', '/changes/apply', '/changes/discard', '/repos/choose', '/repos/select', ...Object.keys(SKILL_METHODS)]
+          const SESSION_METHODS: Record<string, string> = {
+            '/sessions/excerpt': 'orchestrator/sessionExcerpt',
+            '/sessions/summary': 'orchestrator/setSessionSummary',
+            '/sessions/delete': 'orchestrator/deleteSession',
+          }
+          const HACKER = ['/hacker/open', '/hacker/close', '/hacker/model']
+          const POSTS = ['/call', '/security', '/changes/apply', '/changes/discard', '/repos/choose', '/repos/select', '/knowledge/read', '/knowledge/approve', ...Object.keys(SKILL_METHODS), ...Object.keys(SESSION_METHODS), ...HACKER]
           if (req.method !== 'POST' || !POSTS.includes(route)) {
             return reply(404, { error: `No such route: ${req.method} /bob-api${route}` })
           }
@@ -681,9 +735,10 @@ function bobBridge(): Plugin {
           if (route === '/security') {
             return reply(200, await rpc('orchestrator/setSecurity', { level: body.level }, ctl.signal))
           }
-          // Applying writes to the user's checkout. It is reachable only from
-          // this page's buttons — the bridge's local-only checks above — and
-          // never as a tool, so no model can do it.
+          // Applying writes to the user's checkout. Here it is the page's own
+          // Apply button, behind the bridge's local-only checks above. The
+          // orchestrator applies through apply_change instead, which only takes
+          // a change the reviewer approved (mcp/repo.mjs).
           // The dialog waits for the user, so it gets minutes rather than seconds.
           if (route === '/repos/choose') {
             return reply(200, await rpc('orchestrator/chooseFolder', undefined, ctl.signal, 5 * 60_000))
@@ -691,6 +746,32 @@ function bobBridge(): Plugin {
           if (SKILL_METHODS[route]) {
             return reply(200, await rpc(SKILL_METHODS[route], body, ctl.signal))
           }
+          if (SESSION_METHODS[route]) {
+            const params = { id: String(body.id ?? ''), ...(route === '/sessions/summary' ? { title: body.title, text: body.text } : {}) }
+            return reply(200, await rpc(SESSION_METHODS[route], params, ctl.signal))
+          }
+          if (route === '/hacker/open') {
+            // A conversation to reopen: only a dev-mode record's id, which the host checks further.
+            const resume = body.resume ?? undefined
+            if (resume !== undefined && !(typeof resume === 'string' && /^d[a-z0-9]{6,24}$/.test(resume))) {
+              return reply(400, { error: 'resume must be a conversation id.' })
+            }
+            // The repo Bob works in now, so the panes and the chat agree on it.
+            const status = await rpc('orchestrator/status', undefined, ctl.signal)
+            return reply(
+              200,
+              await openHacker(String(status.repo), { cli: String(body.cli ?? ''), auth: body.auth, appearance: body.appearance, resume }),
+            )
+          }
+          if (route === '/knowledge/approve') {
+            const params = { repo: body.repo, ...(body.id ? { id: String(body.id) } : {}) }
+            return reply(200, await rpc('orchestrator/approveKnowledge', params, ctl.signal))
+          }
+          if (route === '/knowledge/read') {
+            return reply(200, await rpc('orchestrator/readKnowledge', { repo: body.repo, path: String(body.path ?? '') }, ctl.signal))
+          }
+          if (route === '/hacker/close') return reply(200, await closeHacker())
+          if (route === '/hacker/model') return reply(200, await setHackerModel({ model: body.model, effort: body.effort }))
           if (route === '/repos/select') {
             return reply(200, await rpc('orchestrator/setRepo', { path: String(body.path ?? '') }, ctl.signal))
           }
@@ -698,14 +779,16 @@ function bobBridge(): Plugin {
             const method = route === '/changes/apply' ? 'orchestrator/applyChange' : 'orchestrator/discardChange'
             return reply(200, await rpc(method, { id: String(body.id ?? '') }, ctl.signal, 60_000))
           }
-          return reply(
-            200,
-            await rpc('tools/call', { name: body.name, arguments: body.arguments ?? {} }, ctl.signal, CALL_TIMEOUT),
-          )
+          // The conversation the call is for (the chat's id), when it looks like one: the server records it as the origin of a change.
+          const session = typeof body.session === 'string' && /^[sd][a-z0-9]{6,24}$/.test(body.session) ? body.session : null
+          const toolCall = { name: body.name, arguments: body.arguments ?? {}, ...(session ? { _meta: { 'orchestrator/session': session } } : {}) }
+          return reply(200, await rpc('tools/call', toolCall, ctl.signal, CALL_TIMEOUT))
         } catch (e) {
           if (ctl.signal.aborted) return
-          const error = e as Error & { code?: number }
-          reply(error.code === -32602 ? 400 : 502, { error: error.message })
+          const error = e as Error & { code?: number; status?: number }
+          // The host's own refusals of an open (another repo, a missing transcript) are the user's to fix, not a bad gateway.
+          const refused = route === '/hacker/open' && error.status !== undefined && error.status >= 400 && error.status < 500
+          reply(error.code === -32602 || refused ? 400 : 502, { error: error.message })
         }
       })
     },

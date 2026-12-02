@@ -1,13 +1,32 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { PROVIDERS, type ProviderId } from "../lib/themes";
 import type { Turn } from "../lib/useChat";
-import type { BobChange, BobRepo, Fact } from "../lib/bob";
-import { currentSessionId, saveSession, titleOf, trailOf } from "../lib/sessions";
+import { useHacker, type BobChange, type BobRepo, type DevSession, type Fact, type HackerActResult, type HackerAuth, type HackerCliId } from "../lib/bob";
+import { currentSessionId, isStored, saveSession, titleOf, trailOf } from "../lib/sessions";
 import { EFFORT_LABEL, type Effort, type ModelOption } from "../lib/providers";
-import { ProviderBadge } from "../components/Logos";
+import { ProviderBadge, ProviderMark } from "../components/Logos";
 import { CornerMark } from "../components/CornerMark";
 import { AccountDial } from "../components/AccountDial";
 import { ModelSelector } from "../components/ModelSelector";
+import HackerWorkspace, { providerOfSession } from "../components/HackerWorkspace";
+import HackerLaunch from "../components/HackerLaunch";
+import CloseDevModal from "../components/CloseDevModal";
+import SessionLock from "../components/SessionLock";
+import { chooseSession, termSocket, useTermSession, workspaceKey } from "../lib/term";
+import type { AuthState } from "../lib/auth";
+import { termAppearance, termThemes } from "../lib/termTheme";
+import { loadAgentKeys, rememberChoice } from "../lib/agentKeys";
+import { cachedKeys } from "../lib/keys";
+import { providerOfCli } from "../../mcp/term/shellTheme.mjs";
+import { isResumeRefusal, resumeAuth, whyNotResumable } from "../lib/resumeAuth";
+import { ModalPresence } from "../lib/usePresence";
+
+/** A chat as autosave will write it: the conversation, under the id it belonged to when it changed. */
+interface Unsaved {
+  id: string;
+  turns: Turn[];
+  repo?: { path: string; name: string };
+}
 
 function Thinking() {
   return (
@@ -145,6 +164,7 @@ const TONE: Record<string, string> = { good: "#30a46c", warn: "#d97706" };
 function outcomeOf(fact: Fact): { text: string; tone: Tone } | null {
   const t = fact.trace;
   if (!t || fact.status !== "done") return null;
+  if (t.change_status === "applied") return { text: "applied to your files", tone: "good" };
   if (t.role === "reviewer" && t.verdict) {
     return t.verdict === "approve" ? { text: "approved", tone: "good" } : { text: "changes requested", tone: "warn" };
   }
@@ -167,7 +187,7 @@ function outcomeOf(fact: Fact): { text: string; tone: Tone } | null {
  * The user's decision on a change: it lives only in its own worktree until
  * they apply it. No model can press these — applying is not a tool.
  */
-function ChangeActions({ id, round }: { id: string; round?: number }) {
+function ChangeActions({ id, round, expect }: { id: string; round?: number; expect?: BobChange["status"] }) {
   const ctx = useContext(ChangesContext);
   const change = ctx?.list.find((c) => c.id === id);
   const [busy, setBusy] = useState<"apply" | "discard" | null>(null);
@@ -175,15 +195,16 @@ function ChangeActions({ id, round }: { id: string; round?: number }) {
   const [error, setError] = useState<string | null>(null);
   const asked = useRef("");
 
-  // A change made moments ago isn't in the list the page last fetched.
+  // A change made, or applied by the orchestrator, moments ago isn't in the
+  // list the page last fetched.
   useEffect(() => {
-    const key = `${id}:${round}`;
+    const key = `${id}:${round}:${expect ?? ""}`;
     if (!ctx || asked.current === key) return;
-    if (!change || (round ?? 0) > change.rounds) {
+    if (!change || (round ?? 0) > change.rounds || (expect && change.status !== expect)) {
       asked.current = key;
       void ctx.reload().catch(() => {});
     }
-  }, [ctx, id, round, change]);
+  }, [ctx, id, round, expect, change]);
 
   if (!ctx) return null;
   const status = change?.status ?? "open";
@@ -208,7 +229,9 @@ function ChangeActions({ id, round }: { id: string; round?: number }) {
         <span>Discarded.</span>
       ) : (
         <>
-          <span className="mr-auto">Change {id} is only in its own worktree until you apply it.</span>
+          <span className="mr-auto">
+            Change {id} is only in its own worktree. The orchestrator applies it once the reviewer approves, or you can apply it now.
+          </span>
           <button
             onClick={() => void decide("apply")}
             disabled={busy !== null}
@@ -245,7 +268,8 @@ function BobTrace({ fact, actions = false }: { fact: Fact; actions?: boolean }) 
   const role = roleOf(fact);
   const outcome = outcomeOf(fact);
   const round = fact.trace?.round;
-  const who = fact.trace?.source === "bob" ? "Bob" : fact.trace?.source === "scanner" ? "scanner" : null;
+  const SOURCE: Record<string, string> = { bob: "Bob", scanner: "scanner", git: "git", knowledge: "docs" };
+  const who = SOURCE[fact.trace?.source ?? ""] ?? null;
   const state = running
     ? "running…"
     : fact.status === "stopped"
@@ -321,7 +345,7 @@ function BobTrace({ fact, actions = false }: { fact: Fact; actions?: boolean }) 
           )}
         </div>
       )}
-      {actions && fact.trace?.change_id && <ChangeActions id={fact.trace.change_id} round={round} />}
+      {actions && fact.trace?.change_id && <ChangeActions id={fact.trace.change_id} round={round} expect={fact.trace.change_status} />}
     </div>
   );
 }
@@ -433,6 +457,29 @@ function EmptyConnect({ onConnect, onConnectIca }: { onConnect: () => void; onCo
   );
 }
 
+/** Signed out, with nothing on screen: chat needs an account, since the keys live there. */
+function SignInScreen({ loading, onSignIn }: { loading: boolean; onSignIn: () => void }) {
+  // While the stored session is being checked, show nothing rather than a sign-in prompt that may vanish.
+  if (loading) return <div className="h-full" />;
+  return (
+    <div className="h-full flex flex-col items-center justify-center text-center ui">
+      <div
+        className="w-16 h-16 rounded-full mb-5 inline-flex items-center justify-center"
+        style={{ border: "1.5px dashed var(--border)", color: "var(--muted)" }}
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><path d="M10 17l5-5-5-5" /><path d="M15 12H3" /></svg>
+      </div>
+      <h2 className="text-[19px] font-semibold conv" style={{ color: "var(--fg)" }}>Sign in to chat</h2>
+      <p className="text-[13px] mt-2 mb-5 max-w-[340px]" style={{ color: "var(--muted)" }}>
+        Your API keys are saved to your account, encrypted, and used from the app's server, so the chat needs you signed in.
+      </p>
+      <button onClick={onSignIn} className="rounded-lg px-4 py-2 text-[13px] font-medium" style={{ background: "var(--accent)", color: "var(--accent-fg)" }}>
+        Sign in
+      </button>
+    </div>
+  );
+}
+
 function EmptyThread({ active }: { active: ProviderId }) {
   return (
     <div className="h-full flex flex-col items-center justify-center text-center ui">
@@ -441,6 +488,77 @@ function EmptyThread({ active }: { active: ProviderId }) {
         Talking to {PROVIDERS[active].name}. Ask anything.
       </p>
     </div>
+  );
+}
+
+type Hacker = ReturnType<typeof useHacker>;
+
+/** The switch beside the composer that hands the conversation to terminals. */
+function DevToggle({ hacker, provider, dark, onOpen }: { hacker: Hacker; provider: ProviderId; dark: boolean; onOpen: () => void }) {
+  const s = hacker.status;
+  const any = s ? Object.values(s.clis).some((c) => c.installed) : false;
+  const why = !s
+    ? "Checking dev mode…"
+    : !any
+      ? "Dev mode runs a coding CLI, and none is installed: npm install -g @anthropic-ai/claude-code"
+      : "Turn on dev mode: the orchestrator's own CLI and its Bob team, each in a terminal pane";
+  return (
+    <button
+      role="switch"
+      aria-checked={false}
+      title={why}
+      disabled={!any || hacker.busy !== null}
+      onClick={onOpen}
+      className="ui shrink-0 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors hover:opacity-90 disabled:opacity-50"
+      style={{ background: "var(--surface)", border: "0.5px solid var(--border)", color: "var(--fg)" }}
+    >
+      <ProviderMark id={provider} size={14} dark={dark} />
+      Dev mode
+      <span className="text-[11.5px] font-normal" style={{ color: "var(--muted)" }}>Off</span>
+      <span className="relative inline-block w-8 h-[18px] rounded-full shrink-0" style={{ background: "var(--border)" }}>
+        <span className="absolute top-[3px] w-3 h-3 rounded-full" style={{ left: "3px", background: "var(--card)" }} />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * The Implementer's open changes, for dev mode's Changes drawer. The
+ * orchestrator applies what the reviewer approves; Apply and Discard here cover
+ * the rest. It makes changes this page didn't ask for, so the list refreshes.
+ */
+function ChangeList() {
+  const ctx = useContext(ChangesContext);
+  useEffect(() => {
+    if (!ctx) return;
+    void ctx.reload().catch(() => {});
+    const t = window.setInterval(() => void ctx.reload().catch(() => {}), 4000);
+    return () => window.clearInterval(t);
+  }, [ctx]);
+  const open = (ctx?.list ?? []).filter((c) => c.status === "open");
+  if (open.length === 0) {
+    return (
+      <p className="ui text-[12.5px] leading-relaxed" style={{ color: "var(--muted)" }}>
+        No open changes. When the Implementer makes one, it waits here in its own worktree until the orchestrator applies it after review, or you apply or discard it.
+      </p>
+    );
+  }
+  return (
+    <>
+      {open.map((c) => (
+        <div key={c.id} className="ui rounded-xl overflow-hidden" style={{ background: "var(--card)", border: "0.5px solid var(--border)" }}>
+          <div className="px-3 py-2 flex items-baseline gap-2">
+            <span className="text-[13px] truncate flex-1" style={{ color: "var(--fg)" }} title={c.task}>
+              {c.task.replace(/\s+/g, " ")}
+            </span>
+            <span className="text-[11.5px] shrink-0" style={{ color: c.review?.verdict === "approve" ? TONE.good : "var(--muted)" }}>
+              {c.review?.verdict === "approve" ? "approved" : c.review?.verdict ? "changes requested" : "not reviewed"} · round {c.rounds}
+            </span>
+          </div>
+          <ChangeActions id={c.id} round={c.rounds} />
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -467,6 +585,17 @@ export function Home({
   onDecideChange,
   repo,
   onOpenRepo,
+  onSelectRepo,
+  onNewChat,
+  devResume = null,
+  onDevResumeHandled,
+  onDevProvider,
+  onTransition,
+  onWorkspaceShown,
+  auth,
+  keysReady,
+  onSignIn,
+  signingIn = false,
 }: {
   /** Null until the user connects something — no provider is preselected. */
   active: ProviderId | null;
@@ -496,31 +625,82 @@ export function Home({
   /** The folder Bob works in; shown by the composer, chosen on the Bob page. */
   repo?: BobRepo;
   onOpenRepo?: () => void;
+  /** Switches Bob to another folder, as the Bob page does. */
+  onSelectRepo?: (path: string) => Promise<void>;
+  /** Starts a fresh chat: the one on screen stays saved. */
+  onNewChat: () => void;
+  /** A dev-mode conversation the Context page asked to reopen; handed over once. */
+  devResume?: DevSession | null;
+  onDevResumeHandled?: () => void;
+  /** The provider behind the open dev session, null once it is closed or has none; the app wears its theme. */
+  onDevProvider?: (provider: ProviderId | null) => void;
+  /** Holds the transition overlay during an async operation such as opening dev mode. */
+  onTransition?: (provider: ProviderId, task: () => Promise<boolean>) => Promise<boolean>;
+  /** Notifies that the workspace is open and ready to be shown. */
+  onWorkspaceShown?: () => void;
+  auth: AuthState;
+  /** The account's connections have loaded (false while signed out or loading). */
+  keysReady: boolean;
+  /** Opens sign-in, saying why; `then` runs once signed in. */
+  onSignIn: (reason?: string, then?: () => void) => void;
+  /** The sign-in dialog is open: it replaces dev mode's lock card rather than stacking on it. */
+  signingIn?: boolean;
 }) {
   const [draft, setDraft] = useState("");
 
-  // Saves the conversation on screen to this browser, a moment after each
-  // change. The id is the tab's, so a reload keeps writing to the same record.
-  const sessionId = useRef(currentSessionId());
-  const created = useRef(Date.now());
+  // Saves the conversation on screen to this browser, 400 ms after each
+  // change. The id is the tab's current one, read when the change happens, so
+  // a reload keeps writing to the same record. A save still waiting is written
+  // at once, under its own id, when the chat is cleared or replaced, when the
+  // page is left, and on `pagehide` (a reload or closed tab). Turns that were
+  // restored from a record, or already written, are not saved again: viewing or
+  // resuming a chat leaves its `updated` and `repo` alone.
   const [saved, setSaved] = useState<{ ok: boolean; at: number; why?: string } | null>(null);
+  const unsaved = useRef<Unsaved | null>(null);
+  const write = useCallback((snap: Unsaved) => {
+    const now = Date.now();
+    saveSession({
+      id: snap.id,
+      kind: "chat",
+      title: titleOf(snap.turns),
+      created: now, // the stored record's `created` wins when there is one
+      updated: now,
+      trail: trailOf(snap.turns),
+      repo: snap.repo,
+      turns: snap.turns,
+    })
+      .then(() => setSaved({ ok: true, at: Date.now() }))
+      .catch((e) => setSaved({ ok: false, at: Date.now(), why: e instanceof Error ? e.message : String(e) }));
+  }, []);
+  const flush = useCallback(() => {
+    const snap = unsaved.current;
+    unsaved.current = null;
+    if (snap) write(snap);
+  }, [write]);
   useEffect(() => {
-    if (turns.length === 0) return;
+    if (turns.length === 0) {
+      flush();
+      return;
+    }
+    const id = currentSessionId();
+    if (unsaved.current && unsaved.current.id !== id) flush();
+    if (isStored(turns)) return;
+    const snap: Unsaved = { id, turns, repo: repo ? { path: repo.path, name: repo.name } : undefined };
+    unsaved.current = snap;
     const timer = window.setTimeout(() => {
-      saveSession({
-        id: sessionId.current,
-        title: titleOf(turns),
-        created: created.current,
-        updated: Date.now(),
-        trail: trailOf(turns),
-        repo: repo ? { path: repo.path, name: repo.name } : undefined,
-        turns,
-      })
-        .then(() => setSaved({ ok: true, at: Date.now() }))
-        .catch((e) => setSaved({ ok: false, at: Date.now(), why: e instanceof Error ? e.message : String(e) }));
+      if (unsaved.current !== snap) return;
+      unsaved.current = null;
+      write(snap);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [turns, repo]);
+  }, [turns, repo, flush, write]);
+  useEffect(() => {
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [flush]);
 
   const changesCtx = useMemo<Changes | null>(
     () => (onReloadChanges && onDecideChange ? { list: changes, reload: onReloadChanges, decide: onDecideChange } : null),
@@ -528,6 +708,155 @@ export function Home({
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // Dev mode hands the conversation to the orchestrator's own CLI, in
+  // terminals on this page; the host pushes the session as it changes.
+  const hacker = useHacker();
+  const [launching, setLaunching] = useState(false);
+  // The dev conversation the launcher is reopening, when it is.
+  const [resuming, setResuming] = useState<{ rec: DevSession; reason?: string } | null>(null);
+  const closeLauncher = () => {
+    setLaunching(false);
+    setResuming(null);
+  };
+  // The host's word over the WebSocket, once heard, decides; the HTTP status only until then.
+  const live = useTermSession(Boolean(hacker.status?.session.open) || hacker.busy === "open");
+  const session = chooseSession(live, hacker.status?.session);
+  // The app wears the open session's provider. Nothing is reported until the
+  // session is known, and nothing on unmount: this page is left for the others
+  // while the session stays open.
+  const sessionKnown = live !== null || hacker.status !== null;
+  const sessionProvider = session.open ? providerOfSession(session) : null;
+  useEffect(() => {
+    if (sessionKnown) onDevProvider?.(sessionProvider);
+  }, [sessionKnown, sessionProvider, onDevProvider]);
+  useEffect(() => {
+    if (session.open) {
+      onWorkspaceShown?.();
+    }
+  }, [session.open, onWorkspaceShown]);
+  // Dev mode's terminals follow the app, light or dark. The host gets the
+  // colours too, before Dev mode opens, so programs start out matching.
+  const termColours = useMemo(() => termThemes(theme, dark), [theme, dark]);
+  useEffect(() => termSocket.setAppearance(termAppearance(termColours)), [termColours]);
+  const openChanges = (changes ?? []).filter((c) => c.status === "open").length;
+
+  const signedIn = auth.status === "signedIn";
+  // Dev mode needs a session whenever sign-in is set up. One that ends leaves
+  // the workspace on screen, locked: inert, and typing dropped before the host.
+  const devAllowed = signedIn || auth.status === "unconfigured";
+  useEffect(() => termSocket.setLocked(!devAllowed), [devAllowed]);
+  const openLauncher = () => {
+    hacker.setError(null);
+    setResuming(null);
+    if (devAllowed) setLaunching(true);
+    else onSignIn("Sign in to start dev mode.", () => setLaunching(true));
+  };
+
+  const runTaskWithTransition = useMemo(() => {
+    return onTransition ?? ((_provider: ProviderId, task: () => Promise<boolean>) => task());
+  }, [onTransition]);
+
+  // Reopens a past dev conversation directly with its stored credentials, or prompts for sign-in.
+  const openDevConversation = useCallback(
+    async (rec: DevSession, shouldCloseFirst = false) => {
+      hacker.setError(null);
+      const provider = providerOfCli(rec.cli, rec.auth.model) ?? theme;
+      return runTaskWithTransition(provider, async () => {
+        if (shouldCloseFirst) {
+          const closed = await hacker.close();
+          if (!closed.ok) return false;
+        }
+        if (repo && rec.repo !== repo.path) {
+          try {
+            await onSelectRepo?.(rec.repo);
+          } catch (e) {
+            hacker.setError(e instanceof Error ? e.message : String(e));
+            return false;
+          }
+        }
+        if (!rec.resumable) {
+          hacker.setError(whyNotResumable(rec));
+          return false;
+        }
+        const storedKeys = loadAgentKeys(cachedKeys());
+        const freshStatus = await hacker.refresh();
+        const cliSpec = (freshStatus ?? hacker.status)?.clis[rec.cli];
+        const authRes = resumeAuth(rec, storedKeys, cliSpec);
+        if (!authRes.ok) {
+          hacker.setError(null);
+          setResuming({ rec, reason: authRes.message });
+          setLaunching(true);
+          return false;
+        }
+        const openRes = await hacker.open(rec.cli, authRes.auth, rec.id);
+        if (openRes.ok) {
+          return true;
+        }
+        const err = openRes.error ?? "";
+        if (isResumeRefusal(err)) {
+          hacker.setError(err);
+          return false;
+        }
+        hacker.setError(null);
+        setResuming({ rec, reason: err || "Sign in to resume." });
+        setLaunching(true);
+        return false;
+      });
+    },
+    [hacker, repo, onSelectRepo, runTaskWithTransition, theme],
+  );
+
+  const resume = (rec: DevSession) => {
+    if (devAllowed) void openDevConversation(rec, false);
+    else onSignIn("Sign in to resume dev mode.", () => void openDevConversation(rec, false));
+  };
+
+  const handleLaunchOpen = useCallback(
+    async (cli: HackerCliId, auth: HackerAuth, resumeId?: string): Promise<HackerActResult> => {
+      const provider = providerOfCli(cli, auth.model) ?? theme;
+      let result: HackerActResult = { ok: true };
+      await runTaskWithTransition(provider, async () => {
+        result = await hacker.open(cli, auth, resumeId);
+        return result.ok;
+      });
+      return result;
+    },
+    [hacker, runTaskWithTransition, theme],
+  );
+
+  // A conversation asked for from the Context page. Once the host's status is
+  // known: the open session either is that conversation, and the workspace
+  // shows it, or the user is asked to close it first (`pendingResume`); with
+  // none open, direct resume reopens it, in its own repo.
+  const [pendingResume, setPendingResume] = useState<DevSession | null>(null);
+  const liveRecord = session.record;
+  useEffect(() => {
+    if (!devResume) return;
+    if (!hacker.status) {
+      if (hacker.error) onDevResumeHandled?.();
+      return;
+    }
+    onDevResumeHandled?.();
+    if (session.open) {
+      if (liveRecord !== devResume.id) setPendingResume(devResume);
+      return;
+    }
+    resume(devResume);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per request, when the status arrives
+  }, [devResume, hacker.status, hacker.error]);
+  // A session that ends some other way leaves nothing to ask about.
+  useEffect(() => {
+    if (!session.open) setPendingResume(null);
+  }, [session.open]);
+  // Turns the open session off and resumes inside the transition overlay.
+  const closeAndResume = () => {
+    const rec = pendingResume;
+    if (!rec || hacker.busy === "close") return;
+    setPendingResume(null);
+    if (devAllowed) void openDevConversation(rec, true);
+    else onSignIn("Sign in to resume dev mode.", () => void openDevConversation(rec, true));
+  };
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -550,14 +879,105 @@ export function Home({
     onSend(text);
   }
 
+  if (session.open) {
+    return (
+      <ChangesContext.Provider value={changesCtx}>
+        <div className="relative h-full">
+        <div className="h-full" inert={!devAllowed}>
+        <HackerWorkspace
+          // A new session gets new terminals, not the last one's screens under the same pane ids.
+          key={workspaceKey(session)}
+          session={session}
+          themes={termColours}
+          closing={hacker.busy === "close"}
+          onTurnOff={() => void hacker.close()}
+          switching={hacker.busy === "model"}
+          onChange={(change) =>
+            void hacker.setModelEffort(change).then((now) => {
+              // What the CLI is on now, since a new model can change the effort.
+              if (now?.auth && session.cli) rememberChoice(session.cli, now.auth.kind, { model: now.auth.model ?? undefined, effort: now.auth.effort });
+            })
+          }
+          error={hacker.error}
+          changes={<ChangeList />}
+          changeCount={openChanges}
+        />
+        </div>
+        {auth.status === "signedOut" && !signingIn && (
+          <SessionLock lost={auth.lost} onSignIn={() => onSignIn("Dev mode is still running. Sign in again to continue.")} />
+        )}
+        <ModalPresence open={Boolean(pendingResume)}>
+          <CloseDevModal
+            closing={hacker.busy === "close"}
+            onCancel={() => setPendingResume(null)}
+            onConfirm={closeAndResume}
+          />
+        </ModalPresence>
+        </div>
+      </ChangesContext.Provider>
+    );
+  }
+
+  if (!signedIn && turns.length === 0) {
+    return (
+      <div className="relative h-full flex flex-col">
+        <CornerMark active={theme} dark={dark} />
+        <div className="relative flex-1 overflow-y-auto p-6">
+          <SignInScreen loading={auth.status === "loading"} onSignIn={() => onSignIn()} />
+          {auth.status !== "loading" && (
+            <div className="absolute bottom-6 inset-x-0 flex justify-center">
+              <DevToggle hacker={hacker} provider={theme} dark={dark} onOpen={openLauncher} />
+            </div>
+          )}
+        </div>
+        {hacker.error && !launching && (
+          <p className="ui text-[12px] px-6 pb-4 text-center" style={{ color: "#e5484d" }}>{hacker.error}</p>
+        )}
+        <ModalPresence open={launching}>
+          <HackerLaunch
+            hacker={hacker}
+            active={null}
+            resume={resuming?.rec}
+            reason={resuming?.reason}
+            onOpen={resuming ? handleLaunchOpen : undefined}
+            onClose={closeLauncher}
+          />
+        </ModalPresence>
+      </div>
+    );
+  }
+
   // Nothing selected — nothing to send to, and no account row to show.
   if (!active || connected.length === 0) {
     return (
       <div className="relative h-full flex flex-col">
         <CornerMark active={theme} dark={dark} />
         <div className="relative flex-1 overflow-y-auto p-6">
-          <EmptyConnect onConnect={onConnect} onConnectIca={onConnectIca} />
+          {keysReady || !signedIn ? (
+            <EmptyConnect onConnect={onConnect} onConnectIca={onConnectIca} />
+          ) : (
+            <p className="h-full flex items-center justify-center text-[13px] ui" style={{ color: "var(--muted)" }}>
+              Loading your connections…
+            </p>
+          )}
+          {/* Dev mode needs no chat provider: its CLI signs in on its own. */}
+          <div className="absolute bottom-6 inset-x-0 flex justify-center">
+            <DevToggle hacker={hacker} provider={active ?? theme} dark={dark} onOpen={openLauncher} />
+          </div>
         </div>
+        {hacker.error && !launching && (
+          <p className="ui text-[12px] px-6 pb-4 text-center" style={{ color: "#e5484d" }}>{hacker.error}</p>
+        )}
+        <ModalPresence open={launching}>
+          <HackerLaunch
+            hacker={hacker}
+            active={null}
+            resume={resuming?.rec}
+            reason={resuming?.reason}
+            onOpen={resuming ? handleLaunchOpen : undefined}
+            onClose={closeLauncher}
+          />
+        </ModalPresence>
       </div>
     );
   }
@@ -569,6 +989,18 @@ export function Home({
         <div className="pointer-events-none absolute inset-0" style={{ background: PROVIDERS[active].dark.glow }} />
       )}
       <CornerMark active={active} dark={dark} />
+      <ModalPresence open={launching}>
+        <HackerLaunch
+          hacker={hacker}
+          active={active}
+          chatModel={model}
+          chatEffort={effort}
+          resume={resuming?.rec}
+          reason={resuming?.reason}
+          onOpen={resuming ? handleLaunchOpen : undefined}
+          onClose={closeLauncher}
+        />
+      </ModalPresence>
 
       <div ref={scrollRef} className="relative flex-1 overflow-y-auto p-6">
         {turns.length === 0 ? (
@@ -586,6 +1018,23 @@ export function Home({
 
       <div className="relative px-6 py-4" style={{ borderTop: "0.5px solid var(--border)" }}>
         <div className="max-w-[880px] mx-auto">
+          {!signedIn ? (
+            <div
+              className="rounded-2xl px-4 py-3 ui flex items-center justify-between gap-3"
+              style={{ background: "var(--card)", border: "0.5px solid var(--border)" }}
+            >
+              <span className="text-[13.5px]" style={{ color: "var(--muted)" }}>
+                {auth.lost ? "Your session ended. Sign in to keep chatting." : "Sign in to keep chatting."}
+              </span>
+              <button
+                onClick={() => onSignIn()}
+                className="shrink-0 rounded-lg px-3.5 py-1.5 text-[13px] font-medium"
+                style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
+              >
+                Sign in
+              </button>
+            </div>
+          ) : (
           <div
             className="rounded-2xl px-4 py-3 ui flex items-end gap-2"
             style={{
@@ -629,6 +1078,7 @@ export function Home({
               </button>
             )}
           </div>
+          )}
           <div className="flex items-center justify-between mt-3 gap-3">
             <AccountDial
               connected={connected}
@@ -638,6 +1088,18 @@ export function Home({
               onAdd={onConnect}
             />
             <div className="flex items-center gap-2 min-w-0">
+              {turns.length > 0 && (
+                <button
+                  onClick={onNewChat}
+                  disabled={streaming}
+                  title={streaming ? "Stop the reply first." : "Start a new chat. This one stays in Context."}
+                  className="ui shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-colors hover:opacity-90 disabled:opacity-50"
+                  style={{ background: "var(--surface)", border: "0.5px solid var(--border)", color: "var(--fg)" }}
+                >
+                  New chat
+                </button>
+              )}
+              <DevToggle hacker={hacker} provider={active ?? theme} dark={dark} onOpen={openLauncher} />
               {saved && (
                 <span
                   className="ui shrink-0 inline-flex items-center gap-1 text-[11.5px]"
@@ -679,6 +1141,11 @@ export function Home({
               <ModelSelector models={models} value={model} onChange={onModelChange} disabled={streaming} />
             </div>
           </div>
+          {hacker.error && (
+            <p className="ui text-[12px] mt-2" style={{ color: "#e5484d" }}>
+              {hacker.error}
+            </p>
+          )}
         </div>
       </div>
     </div>

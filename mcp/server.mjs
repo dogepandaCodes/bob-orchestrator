@@ -16,16 +16,23 @@
  *       BOB_BIN=/path/to/bob              (optional; scanner is used without it)
  *       BOB_MAX_PARALLEL=3                (Bob runs at once; more queue)
  *       ORCHESTRATOR_HOME=~/.orchestrator (where the implementer's changes live)
+ *       ORCHESTRATOR_SESSION=d…           (set by the terminal host: the dev-mode
+ *         conversation this copy serves; changes made under it record it)
  */
 import { createInterface } from "node:readline";
+import { basename } from "node:path";
 import { PLAYBOOK, listTools, runTool } from "./repo.mjs";
-import { chooseFolder, listRepos, repoRoot, selectRepo, warmFolderDialog } from "./workspace.mjs";
+import { checkRepo, chooseFolder, listRepos, repoRoot, selectRepo, warmFolderDialog } from "./workspace.mjs";
+import { knowledgeGraphs, readKnowledgePage } from "./knowledge.mjs";
+import { approveUpdates } from "./kgupdates.mjs";
 import { bobAvailable, bobKeySet, bobVersion } from "./bob.mjs";
 import { installRoles, rolesStatus } from "./roles.mjs";
-import { applyChange, discardChange, listChanges } from "./changes.mjs";
+import { applyChange, discardChange, listAllChanges, listChanges, tidyChanges } from "./changes.mjs";
 import { applySecurity } from "./redact.mjs";
 import { LEVELS, rolesUseSkills, securityLevel, setRolesUseSkills, setSecurityLevel } from "./settings.mjs";
 import { createSkill, listSkills, readSkillContent, setSkillAuto, updateSkill } from "./skills.mjs";
+import { withConversation, withProgress } from "./progress.mjs";
+import { SESSION_ID, isResumable, listSessions, loadSession, removeSession, sessionExcerpt, updateSession, withTitle } from "./devsessions.mjs";
 
 // Clients lag the spec. Pinning the newest revision and offering it to a client
 // that has never heard of it gets the connection refused outright, which is how
@@ -70,6 +77,38 @@ function initialize(params) {
 
 const countRedactions = (text) => (String(text).match(/«redacted/g) ?? []).length;
 
+// The most a tool result may carry. The CLIs cap what a tool returns (Claude
+// Code at 25,000 tokens; dev mode pins that) and save the rest to a file, which
+// the team lead, without file tools, can't open. A diff or a long report runs
+// near 3 characters a token, so this stays clear of it.
+const MAX_RESULT_CHARS = 48_000;
+
+/** A result past the cap: its start, and a line saying how much was left out. */
+function capResult(text) {
+  if (text.length <= MAX_RESULT_CHARS) return text;
+  return (
+    text.slice(0, MAX_RESULT_CHARS) +
+    `\n\n… (${(text.length - MAX_RESULT_CHARS).toLocaleString("en-US")} more characters not shown: ` +
+    "results are cut to fit your window. Ask for less at a time, such as one file, folder or route.)"
+  );
+}
+
+// A browser chat's id (`s…`, from the page) or a dev-mode conversation's (`d…`).
+const CONVERSATION_ID = /^[sd][a-z0-9]{6,24}$/;
+
+/**
+ * Which conversation a tools/call came from: the one the caller names in
+ * _meta (the page's bridge does), else the one this copy of the server was
+ * started for (the terminal host sets ORCHESTRATOR_SESSION under a dev-mode
+ * CLI), else none.
+ */
+function conversationOf(params) {
+  const named = params?._meta?.["orchestrator/session"];
+  if (typeof named === "string" && CONVERSATION_ID.test(named)) return named;
+  const own = process.env.ORCHESTRATOR_SESSION;
+  return own && CONVERSATION_ID.test(own) ? own : null;
+}
+
 async function callTool(params, signal) {
   const name = params?.name;
   const args = params?.arguments ?? {};
@@ -97,7 +136,7 @@ async function callTool(params, signal) {
   const { text, blocked } = applySecurity(raw.text, level);
   return {
     resultType: "complete",
-    content: [{ type: "text", text }],
+    content: [{ type: "text", text: capResult(text) }],
     isError: blocked,
     _meta: {
       "orchestrator/trace": {
@@ -125,9 +164,38 @@ const changeSummary = (c) => ({
   review: c.reviews?.at(-1) ?? null,
   branch: c.branch,
   worktree: c.worktree,
+  origin: c.origin ?? null,
 });
 
 const changes = () => listChanges(repoRoot()).map(changeSummary);
+
+const badConversation = (id) => Object.assign(new Error(`No such conversation: ${id}`), { code: -32602 });
+
+/** The dev-mode conversation record with this id; a malformed or unknown id is a bad parameter. */
+function knownSession(id) {
+  const record = loadSession(id);
+  if (!record) throw badConversation(id);
+  return record;
+}
+
+/** A record as the page gets it: titled where it can be, and whether it can be reopened. */
+const sessionView = (record) => {
+  const titled = withTitle(record);
+  return { ...titled, resumable: isResumable(titled), repoName: basename(titled.repo ?? "") };
+};
+
+/** Every change that came from a conversation, any repo, by the conversation's id. */
+function changesBySession() {
+  const by = {};
+  for (const c of listAllChanges()) {
+    const id = c.origin?.id;
+    if (typeof id !== "string" || !CONVERSATION_ID.test(id)) continue;
+    (by[id] ??= []).push({ id: c.id, status: c.status, task: c.task, repo: c.repo, created: c.created });
+  }
+  return by;
+}
+
+const sessions = () => ({ sessions: listSessions().map(sessionView), changesBySession: changesBySession() });
 
 const skills = () => ({ repo: repoRoot(), rolesUseSkills: rolesUseSkills(), skills: listSkills(repoRoot()) });
 
@@ -154,6 +222,38 @@ async function status() {
 /** requestId -> controller, so notifications/cancelled can stop a Bob run. */
 const inflight = new Map();
 
+/**
+ * Progress for one tools/call whose client asked for it (a progressToken in
+ * _meta): each line the call reports (mcp/progress.mjs), and the latest again
+ * whenever 45 s pass without one (a pane run's host repeats its own every
+ * 30 s, so this covers hidden runs). Claude Code drops a call that sends nothing
+ * for 30 minutes (its MCP idle timeout) and does not cancel it here, so a Bob
+ * run that was only long was abandoned while it still held its run slot.
+ */
+function progressFor(token) {
+  if (token === undefined || token === null) return null;
+  let n = 0;
+  let last = "Working";
+  let sentAt = Date.now();
+  let stopped = false;
+  const say = (message) => {
+    if (stopped) return;
+    if (message) last = String(message);
+    sentAt = Date.now();
+    send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: ++n, message: last } });
+  };
+  const beat = setInterval(() => {
+    if (Date.now() - sentAt >= 45_000) say();
+  }, 15_000);
+  return {
+    say,
+    stop: () => {
+      stopped = true;
+      clearInterval(beat);
+    },
+  };
+}
+
 async function handle(msg) {
   const { id, method, params } = msg;
   const isNotification = id === undefined || id === null;
@@ -179,13 +279,17 @@ async function handle(msg) {
       case "tools/call": {
         const ctl = new AbortController();
         inflight.set(id, ctl);
+        const reporter = progressFor(params?._meta?.progressToken);
         try {
-          return ok(id, await callTool(params, ctl.signal));
+          const result = await withConversation(conversationOf(params), () => withProgress(reporter?.say, () => callTool(params, ctl.signal)));
+          reporter?.stop(); // no progress after the result
+          return ok(id, result);
         } catch (e) {
           // A cancelled request gets no response at all, per the spec.
           if (e?.name === "AbortError") return;
           throw e;
         } finally {
+          reporter?.stop();
           inflight.delete(id);
         }
       }
@@ -200,6 +304,40 @@ async function handle(msg) {
 
       case "orchestrator/changes":
         return ok(id, { changes: changes() });
+
+      // Dev mode's conversation history (mcp/devsessions.mjs), whatever repo it was in.
+      case "orchestrator/sessions":
+        return ok(id, sessions());
+
+      // The conversation's text for a model to summarise, through the security filter.
+      case "orchestrator/sessionExcerpt": {
+        const record = knownSession(params?.id);
+        const raw = await sessionExcerpt(record);
+        if (raw === null) return ok(id, { id: record.id, text: null });
+        const { text, blocked } = applySecurity(raw, securityLevel());
+        return ok(id, blocked ? { id: record.id, text: null, blocked: true } : { id: record.id, text });
+      }
+
+      // The summary a model wrote. Keeps `updated`: that is when the conversation was last used.
+      case "orchestrator/setSessionSummary": {
+        const record = knownSession(params?.id);
+        const summary = {
+          title: String(params?.title ?? "").trim().slice(0, 80),
+          text: String(params?.text ?? "").trim().slice(0, 600),
+          at: Date.now(),
+        };
+        const saved = updateSession(record.id, { summary });
+        if (!saved) throw badConversation(record.id);
+        return ok(id, { session: sessionView(saved) });
+      }
+
+      // Only this app's record: the CLI's own conversation stays where it is.
+      case "orchestrator/deleteSession": {
+        if (!SESSION_ID.test(String(params?.id ?? ""))) throw badConversation(params?.id);
+        removeSession(params.id);
+        log(`conversation ${params.id} removed from the history`);
+        return ok(id, sessions());
+      }
 
       // Bob's own skills for the current repo; edits go to the skill files.
       case "orchestrator/skills":
@@ -228,6 +366,22 @@ async function handle(msg) {
         log(`roles ${setRolesUseSkills(params?.enabled) ? "may" : "may not"} use skills`);
         return ok(id, skills());
 
+      // The repo's knowledge graph, for dev mode's knowledge graph pane. `repo` is the
+      // dev-mode session's, checked like any repo the page picks; default the current one.
+      case "orchestrator/knowledge":
+        return ok(id, knowledgeGraphs(params?.repo ? checkRepo(params.repo) : repoRoot()));
+
+      case "orchestrator/readKnowledge":
+        return ok(id, readKnowledgePage(params?.repo ? checkRepo(params.repo) : repoRoot(), params?.path));
+
+      // The user's review of a knowledge-graph update: one by id, or every one in the repo.
+      case "orchestrator/approveKnowledge": {
+        const repo = params?.repo ? checkRepo(params.repo) : repoRoot();
+        const approved = params?.id ? approveUpdates({ id: String(params.id) }) : approveUpdates({ repo });
+        log(`${approved} knowledge update(s) approved`);
+        return ok(id, { approved, ...knowledgeGraphs(repo) });
+      }
+
       // Which repo every tool works in. The page's picker drives these; a
       // client that never calls them keeps the repo it started with.
       case "orchestrator/chooseFolder":
@@ -239,8 +393,8 @@ async function handle(msg) {
         return ok(id, await status());
       }
 
-      // Applying is the user's decision, so it is a method only the app's own
-      // buttons reach — never a tool a model could call.
+      // The app's own Apply button. The orchestrator applies through the
+      // apply_change tool instead, which only takes a change the reviewer approved.
       case "orchestrator/applyChange": {
         const change = await applyChange(params?.id);
         log(`change ${change.id} applied to ${change.repo}`);
@@ -277,6 +431,8 @@ log(
   `orchestrator-bob ready · repo=${repoRoot()} · security=${securityLevel()} · ` +
     `bob=${bobAvailable() ? (bobKeySet() ? "present" : "present, BOB_API_KEY not set") : "absent (using source scanner)"}`,
 );
+// What a copy stopped mid-cleanup left of finished changes: worktrees, branches.
+void tidyChanges();
 
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on("line", (line) => {
