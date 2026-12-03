@@ -5,6 +5,8 @@
 /* The MCP server holds no UI; scanning it only rebuilt the page's CSS on every
    server edit. */
 @source not "../mcp";
+/* The download site is its own page with its own CSS; its class names don't belong in the app's. */
+@source not "../site";
 
 :root {
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
