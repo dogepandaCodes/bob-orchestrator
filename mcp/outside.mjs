@@ -14,7 +14,7 @@ import { isAbsolute, join, resolve } from "node:path";
  * (parseGrants), and the terminal host answers each prompt in the tab from
  * that list (approvalBox, readTarget, mayReadOutside). Anything else is
  * refused: reads not on the list, every write, and credential stores even
- * when listed.
+ * when listed (bar OPEN_IN_STORES, named one file at a time).
  */
 
 const MAX_GRANTS = 20;
@@ -31,11 +31,27 @@ const SECRET_DIRS = [
 ];
 const SECRET_NAME = /(^|\/)(\.env(\.[^/]*)?|id_(rsa|ed25519|ecdsa|dsa)[^/]*|\.?credentials(\.json)?)$/i;
 const SECRET_EXT = /\.(pem|p12|pfx|key|keystore|jks|asc|gpg)$/i;
+// Inside a store, files that hold nothing secret: grantable by this exact path, nothing around it.
+const OPEN_IN_STORES = [{ store: ".orchestrator", file: "hacker/host.log", what: "the terminal host's log" }];
+const openFiles = () => OPEN_IN_STORES.map((o) => ({ ...o, abs: join(home(), o.store, o.file) }));
 
-/** A credential store or key file: refused outside the workspace whatever was granted. */
+/**
+ * A credential store or key file: refused outside the workspace whatever was
+ * granted. Stores match in any case (macOS's disk ignores it: ~/.SSH is
+ * ~/.ssh); an open file only as spelled in OPEN_IN_STORES.
+ */
 export function isSecretPath(abs) {
   const p = flat(abs);
-  return SECRET_DIRS.some((d) => under(p, flat(join(home(), d)))) || SECRET_NAME.test(p) || SECRET_EXT.test(p);
+  if (openFiles().some((o) => p === flat(o.abs))) return false;
+  const lower = p.toLowerCase();
+  return SECRET_DIRS.some((d) => under(lower, flat(join(home(), d)).toLowerCase())) || SECRET_NAME.test(p) || SECRET_EXT.test(p);
+}
+
+/** For a refused store: the files in it that may be listed instead, as a clause of the error. */
+function openNote(abs) {
+  const lower = flat(abs).toLowerCase();
+  const open = openFiles().filter((o) => under(lower, flat(join(home(), o.store)).toLowerCase()));
+  return open.length ? `; of ~/${open[0].store}, only ${open.map((o) => `~/${o.store}/${o.file} (${o.what})`).join(", ")} may be listed` : "";
 }
 
 const badGrant = (message) => Object.assign(new Error(`read_outside: ${message}`), { code: -32602 });
@@ -59,7 +75,7 @@ export function parseGrants(list) {
     const abs = resolve(expanded);
     if (abs === "/" || under(home(), abs)) throw badGrant(`${text} is too broad; name the folders or files Bob needs`);
     // A folder that only holds one (~/.config, say) is fine: mayReadOutside still refuses the store.
-    if (isSecretPath(abs)) throw badGrant(`${text} is a credentials store or key, which Bob may never read`);
+    if (isSecretPath(abs)) throw badGrant(`${text} is a credentials store or key, which Bob may never read${openNote(abs)}`);
     if (!out.includes(abs)) out.push(abs);
   }
   return out;
