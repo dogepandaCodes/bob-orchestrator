@@ -6,6 +6,7 @@ import { mkdirSync, openSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { NODE, NODE_ENV } from "../node.mjs";
 
 /**
  * Talking to dev mode's terminal host (mcp/term/host.mjs) over its Unix
@@ -23,7 +24,7 @@ export const SOCK = join(HOME, "term.sock");
 export function codeVersion() {
   const h = createHash("sha1");
   const files = [...readdirSync(HERE).filter((f) => f.endsWith(".mjs")).map((f) => join(HERE, f))];
-  for (const f of ["bob.mjs", "bobstore.mjs", "devsessions.mjs", "outside.mjs", "playbook.mjs", "progress.mjs", "roles.mjs", "settings.mjs"]) files.push(join(HERE, "..", f));
+  for (const f of ["bob.mjs", "bobstore.mjs", "devsessions.mjs", "node.mjs", "outside.mjs", "playbook.mjs", "progress.mjs", "roles.mjs", "settings.mjs"]) files.push(join(HERE, "..", f));
   for (const f of files.sort()) {
     try {
       h.update(readFileSync(f));
@@ -167,7 +168,7 @@ async function startHost() {
   mkdirSync(HACKER_HOME, { recursive: true });
   const logFd = openSync(join(HACKER_HOME, "host.log"), "a");
   // Detached: the terminals outlive a dev-server restart.
-  spawn(process.execPath, [HOST_SCRIPT], { detached: true, stdio: ["ignore", logFd, logFd], env: process.env }).unref();
+  spawn(NODE, [HOST_SCRIPT], { detached: true, stdio: ["ignore", logFd, logFd], env: { ...process.env, ...NODE_ENV } }).unref();
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 250));
     const h = await hostHealth();

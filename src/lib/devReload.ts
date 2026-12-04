@@ -3,13 +3,14 @@
  * applied, a branch switched) reloads itself rather than staying blank.
  *
  * Vite handles its messages one at a time: a hot update waits for its new
- * module, and the "server restarted, reload" message waits behind it. When an
- * edit to mcp/ restarts the dev server while an update's module is being
- * fetched, that fetch can hang for good, and with it the reload; the updates
- * before it are in, the rest are not, and a render error from the mix
- * unmounts the app. So: an update that hasn't finished in STUCK_MS reloads the
- * page, and so does a render error within RECENT_MS of an update (at most once
- * in RELOAD_GAP_MS, so a real bug shows its error instead of looping).
+ * module, and the "server restarted, reload" message waits behind it. When the
+ * dev server restarts while an update's module is being fetched (an edit to
+ * vite.config.ts, or the user's "Restart now"), that fetch can hang for good,
+ * and with it the reload; the updates before it are in, the rest are not, and
+ * a render error from the mix unmounts the app. So: an update that hasn't
+ * finished in STUCK_MS reloads the page, and so does a render error within
+ * RECENT_MS of an update (at most once in RELOAD_GAP_MS, so a real bug shows
+ * its error instead of looping).
  */
 const STUCK_MS = 8_000;
 const RECENT_MS = 15_000;

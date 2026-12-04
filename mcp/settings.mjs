@@ -8,22 +8,16 @@
  *
  * Precedence: this file > ORCHESTRATOR_SECURITY > "restricted".
  */
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stateFile } from "./statefile.mjs";
 
-const FILE = join(dirname(fileURLToPath(import.meta.url)), "settings.local.json");
+// ~/.orchestrator/settings.json; before, settings.local.json next to this file.
+const STATE = stateFile("settings.json", join(dirname(fileURLToPath(import.meta.url)), "settings.local.json"));
 
 export const LEVELS = ["none", "restricted", "private"];
 
-function readFile() {
-  try {
-    const parsed = JSON.parse(readFileSync(FILE, "utf8"));
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
+const readFile = () => STATE.read();
 
 export function securityLevel() {
   const saved = readFile().security;
@@ -35,9 +29,7 @@ export function securityLevel() {
 // Write-then-rename, so the other copy never reads half a file — a torn read
 // would fall back to the env default, which may be less strict.
 function update(patch) {
-  const tmp = `${FILE}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ ...readFile(), ...patch }, null, 2)}\n`);
-  renameSync(tmp, FILE);
+  STATE.write({ ...readFile(), ...patch });
 }
 
 export function setSecurityLevel(level) {

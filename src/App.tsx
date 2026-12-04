@@ -15,6 +15,7 @@ import { LoginModal } from "./components/LoginModal";
 import { SignOutModal } from "./components/SignOutModal";
 import { SwitchConfirmModal } from "./components/SwitchConfirmModal";
 import MoveKeysModal from "./components/MoveKeysModal";
+import BridgeStaleBanner from "./components/BridgeStaleBanner";
 import { IcaConnectModal } from "./components/IcaConnectModal";
 import type { IcaConnection } from "./lib/ica";
 import { ProviderBadge } from "./components/Logos";
@@ -729,6 +730,8 @@ export default function App() {
           </button>
         </div>
       )}
+
+      <BridgeStaleBanner />
 
       {icaOpen && <IcaConnectModal keys={keys} onClose={() => setIcaOpen(false)} onConnect={connectIca} />}
 

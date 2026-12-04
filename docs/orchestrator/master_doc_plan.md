@@ -26,18 +26,18 @@ Source paths are relative to the repository root. Aliases:
 | Chunk | Component / Area | Source | Documentation Scope | Target | Status |
 |---|---|---|---|---|---|
 | CHUNK-01 | Architecture | `package.json`, `index.html`, `src/main.tsx`, `src/App.tsx`, `vite.config.ts` (plugin list), `{m}server.mjs` (entry), `.mcp.json` | Parts, processes, how they talk | `architecture` | COMPLETED |
-| CHUNK-02 | Build and toolchain | `package.json`, `pnpm-lock.yaml`, `vite.config.ts`, `tsconfig.json`, `.mise.toml`, `src/index.css`, `.figma/make/*` | Scripts, dependencies, plugins, versions | `build` | COMPLETED |
-| CHUNK-03 | MCP server | `{m}server.mjs`, `{m}redact.mjs`, `{m}settings.mjs`, `.mcp.json` | Protocol, methods, security filter, settings | `mcp-server` | COMPLETED |
+| CHUNK-02 | Build and toolchain | `package.json`, `pnpm-lock.yaml`, `vite.config.ts`, `tsconfig.json`, `.mise.toml`, `src/index.css`, `.figma/make/*`, `desktop/main.mjs`, `desktop/build/adhoc-sign.cjs`, `electron-builder.yml`, `{m}web/serve.mjs`, `{m}node.mjs`, `site/*` | Scripts, dependencies, plugins, versions, the desktop app, the download site | `build` | COMPLETED |
+| CHUNK-03 | MCP server | `{m}server.mjs`, `{m}redact.mjs`, `{m}settings.mjs`, `{m}statefile.mjs`, `.mcp.json` | Protocol, methods, security filter, settings | `mcp-server` | COMPLETED |
 | CHUNK-04 | Team tools and playbook | `{m}repo.mjs`, `{m}playbook.mjs` (incl. `read_knowledge`) | Every model-facing tool, route scanner, playbook | `team-tools` | COMPLETED |
 | CHUNK-05 | Bob roles | `{m}bob.mjs`, `{m}roles.mjs`, `{m}roles/custom_modes.yaml`, `{m}bobstore.mjs`, `{m}skills.mjs` | Running Bob, role modes, reports, skills | `bob-roles` | COMPLETED |
 | CHUNK-06 | Changes and worktrees | `{m}changes.mjs`, `{m}kgupdates.mjs` | Change lifecycle, apply, discard | `changes` | COMPLETED |
 | CHUNK-07 | Repositories | `{m}workspace.mjs`, `{m}folder-dialog.js` | Repo list, selection, folder dialog | `repositories` | COMPLETED |
-| CHUNK-08 | Dev-server bridge | `vite.config.ts` (`bobBridge`, `icaGatewayProxy`) | `/bob-api` routes, local-only checks, ICA forwarder | `bridge` | COMPLETED |
+| CHUNK-08 | Bridge | `{m}web/api.mjs`, `vite.config.ts` (`bobBridge`), `{l}bridgeStale.ts`, `{c}BridgeStaleBanner.tsx` | `/bob-api` routes, local-only checks, ICA forwarder | `bridge` | COMPLETED |
 | CHUNK-09 | Dev mode | `{t}*`, `{m}panes.mjs`, `{m}outside.mjs`, `{m}devsessions.mjs`, `{m}knowledge.mjs`, `{c}HackerLaunch.tsx`, `{c}HackerWorkspace.tsx`, `{c}TermView.tsx`, `{c}KnowledgeTree.tsx`, `{c}KnowledgeReader.tsx`, `{l}term.ts`, `{l}termSocket.ts`, `{l}keepPlace.ts`, `{l}termWheel.ts`, `{l}termUnderline.ts`, `{l}agentKeys.ts`, `{l}resumeAuth.ts`, `{l}knowledge.ts`, `{l}kgPane.ts` | Terminal host, CLIs, panes, models | `dev-mode` | COMPLETED |
 | CHUNK-10 | Chat and providers | `{l}useChat.ts`, `{l}providers/*`, `{l}keys.ts`, `{l}ica.ts` | Chat loop, provider adapters, keys, ICA | `chat` | COMPLETED |
 | CHUNK-11 | Web app pages | `src/App.tsx`, `{p}*`, `{c}*` (non-dev-mode), `{l}themes.ts`, `{l}bob.ts`, `{l}sessions.ts`, `{l}skillDraft.ts`, `{l}summarize.ts`, `{l}data.ts`, `{l}usePresence.ts` | Screens, Bob page, sessions | `web-app` | COMPLETED |
 | CHUNK-13 | Accounts | `supabase/config.toml`, `supabase/migrations/*`, `supabase/functions/*`, `supabase/templates/*`, `{l}supabase.ts`, `{l}auth.ts`, `{l}keys.ts`, `{l}providers/transport.ts`, `{c}LoginModal.tsx`, `{c}SessionLock.tsx`, `{c}MoveKeysModal.tsx` | Sign-in, sessions, the key store, the provider proxy, setup | `accounts` | COMPLETED |
-| CHUNK-12 | Runtime files | Every reader and writer of `~/.orchestrator`, `{m}*.local.json`, browser storage, Bob's databases | State files, owners, lifetimes | `runtime-files` | COMPLETED |
+| CHUNK-12 | Runtime files | Every reader and writer of `~/.orchestrator`, `{m}*.local.json` (read only before the move), browser storage, Bob's databases | State files, owners, lifetimes | `runtime-files` | COMPLETED |
 
 ## Gaps and Open Questions
 

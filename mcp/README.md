@@ -55,6 +55,8 @@ through ICA call these tools — see "Bob in the chat" in `context/CLAUDE.md`.
 | `POST /bob-api/hacker/open` | `{ cli, auth, resume? }` — open it in the current repo; `auth` is `{ kind: "login" }` or `{ kind: "ica", key, gateway, model? }`; `resume` is a past conversation's record id (Claude Code or Codex), and the host's refusals of it answer 400 |
 | `POST /bob-api/hacker/close` | close it, stopping every pane |
 | `POST /bob-api/hacker/model` | `{ model }` — restart the orchestrator's CLI on another of the key's usable models, in the same conversation |
+| `GET /bob-api/dev` | `{ bridgeStale }` — the bridge's own code (`mcp/term/bridge.mjs` and what it imports) changed after it was loaded |
+| `POST /bob-api/dev/restart` | restart the dev server, which reloads the page; the stale-server banner's button |
 | `GET /bob-api/knowledge?repo=…` | the repo's knowledge graphs, as a tree (`mcp/knowledge.mjs`) |
 | `POST /bob-api/knowledge/read` | `{ repo, path }` — one Markdown page of the repo, with its pending updates, for the knowledge graph's reader |
 | `POST /bob-api/knowledge/approve` | `{ repo, id? }` — approve one knowledge update, or every pending one in the repo |
@@ -140,8 +142,8 @@ Each copy of the server works in one folder at a time (`mcp/workspace.mjs`).
   server force-quits any still alive a second after answering — a long-lived
   helper once left a cancelled panel frozen on screen, since a window cannot
   outlive its process but can outlive the event loop that removes it.
-- At startup: `ORCHESTRATOR_REPO` > the last choice (`mcp/repos.local.json`,
-  gitignored) > cwd.
+- At startup: `ORCHESTRATOR_REPO` > the last choice (`~/.orchestrator/repos.json`;
+  `mcp/repos.local.json` until that exists) > cwd.
 - **Refused:** the filesystem root, the home folder itself, anything that is
   not a folder, and anything inside `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`,
   `~/.docker`, `~/.config`, `~/.bob`, `~/.claude`, `~/.orchestrator`,
@@ -356,7 +358,8 @@ background.
 One filter gates everything on the way out, because every result leaves this
 machine for a model we do not control.
 
-The level lives in `mcp/settings.local.json`, which the Bob page writes and
+The level lives in `~/.orchestrator/settings.json` (`mcp/settings.local.json`
+until that exists), which the Bob page writes and
 every copy of this server re-reads on every call — so the level chosen in the
 web app also governs Claude Code's copy. Precedence: that file >
 `ORCHESTRATOR_SECURITY` > `restricted`. The file is written atomically
@@ -476,7 +479,7 @@ in Bob's order — first match by name wins:
 - **Writes only to files the listing just returned**, never to plugin skills
   (an update would undo the edit). New skills go to `<repo>/.bob/skills` or
   `~/.bob/skills`.
-- **Roles and skills.** `rolesUseSkills` in `mcp/settings.local.json`, off by
+- **Roles and skills.** `rolesUseSkills` in `~/.orchestrator/settings.json`, off by
   default. When on, the `skill` group stays enabled for every role, which may
   then use any skill Bob would use on its own — Bob has no per-mode skill list,
   so the per-skill switch is the only filter. Verified with a repo skill that

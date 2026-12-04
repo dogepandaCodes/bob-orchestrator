@@ -3,8 +3,9 @@
 <!-- summary: Every /bob-api route, the server method behind it, its time limit, and its error codes. -->
 # Bridge Routes
 
-The `bob-bridge` plugin serves `/bob-api` from the `vite` dev server. Every request first passes
-the [local-only checks](local-only-checks.md).
+`mcp/web/api.mjs` serves `/bob-api`, mounted by the `vite` dev server (plugin `bob-bridge`) and by
+the [desktop app](../build/desktop-app.md)'s own server. Every request first passes the
+[local-only checks](local-only-checks.md).
 
 ## Routes
 
@@ -32,6 +33,8 @@ the [local-only checks](local-only-checks.md).
 | `POST /bob-api/hacker/open` | `{ cli, auth, resume? }`; `auth` may carry `model` and `effort`; a `resume` that is not a conversation id is `400` | `orchestrator/status` for the repo, then the host's `/session/open`; a host answer in the `4xx` range is `400` | 120 s |
 | `POST /bob-api/hacker/close` | `{}` | The host's `/session/close` | 20 s |
 | `POST /bob-api/hacker/model` | `{ model?, effort? }` | The host's `/session/model` | 30 s |
+| `GET /bob-api/dev` | none | Nothing: answers `{ bridgeStale }`, always `false` outside the dev server | None |
+| `POST /bob-api/dev/restart` | `{}` | Nothing: answers `{ restarting: true }`, then restarts the dev server about 100 ms later; `404` outside the dev server | None |
 | WebSocket `/bob-api/term` | Frames | Piped byte for byte to the host's `/ws` | None |
 
 `tools/call` has no limit because Bob runs have none; the chat's Stop button cancels one.
@@ -51,11 +54,15 @@ the [local-only checks](local-only-checks.md).
 ## The server connection
 
 The bridge starts one MCP server copy on first use, reuses it, and starts a new one after a crash.
-When a server `.mjs` file changes or the dev server closes, it retires the copy: later requests
+When a server `.mjs` file changes (under the dev server) or the server closes, it retires the copy: later requests
 start a fresh one, and the old one has its input closed, so it finishes and answers the work in
 hand (its Bob runs stop) and exits, killed only if still there after 2 minutes. A kill used to stop
 an apply that edits the server's own code halfway, its files written but its record not. See
 [architecture, processes](../architecture/processes.md).
+
+Under the dev server, the bridge itself is code it loads on first use. After that code's files
+change, `bridgeStale` is `true` until the dev server restarts. See
+[build, dev server config](../build/vite-config.md).
 
 ## See Also
 
@@ -63,4 +70,4 @@ an apply that edits the server's own code halfway, its files written but its rec
 - [MCP server, page methods](../mcp-server/page-methods.md) -- what each method does
 - [dev mode, terminal host](../dev-mode/terminal-host.md) -- the host's own routes
 - [dev mode, session history](../dev-mode/session-history.md) -- what `resume` and the session routes act on
-- [ICA forwarder](ica-forwarder.md) -- the other dev-server route
+- [ICA forwarder](ica-forwarder.md) -- the bridge's other route

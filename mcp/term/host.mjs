@@ -61,6 +61,7 @@ import { contextReader } from "./context.mjs";
 import { C, Pane, setAppearance } from "./pane.mjs";
 import { HACKER_HOME, SOCK, codeVersion, hostHealth } from "./client.mjs";
 import { parseGrants } from "../outside.mjs";
+import { NODE, NODE_ENV } from "../node.mjs";
 import { SESSION_ID, claudeTranscript, createSession, loadSession, newSessionId, updateSession } from "../devsessions.mjs";
 
 const VERSION = codeVersion();
@@ -154,11 +155,12 @@ function sessionInfo() {
 const announce = () => broadcast({ t: "session", session: sessionInfo() });
 
 // The CLI's MCP server copy learns which history record it serves, so a change
-// it makes can say where it came from.
+// it makes can say where it came from. NODE_ENV: the CLI's own pane drops the
+// desktop app's run-as-Node flag, so the server's entry carries it.
 function mcpServer() {
-  const env = { ORCHESTRATOR_REPO: session.repo, ORCHESTRATOR_TEAM: SOCK, ORCHESTRATOR_SESSION: session.record.id };
+  const env = { ORCHESTRATOR_REPO: session.repo, ORCHESTRATOR_TEAM: SOCK, ORCHESTRATOR_SESSION: session.record.id, ...NODE_ENV };
   if (process.env.ORCHESTRATOR_HOME) env.ORCHESTRATOR_HOME = process.env.ORCHESTRATOR_HOME;
-  return { command: process.execPath, args: [SERVER_SCRIPT], env };
+  return { command: NODE, args: [SERVER_SCRIPT], env };
 }
 
 /* ------------------------------------------------- conversation history record */

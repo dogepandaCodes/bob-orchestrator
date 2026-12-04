@@ -29,8 +29,10 @@ try {
 // that session's markers down to everything it starts. A CLI that inherits
 // them takes itself for the parent's child: it reports to the parent's socket
 // and keeps no conversation of its own. User settings such as
-// CLAUDE_CODE_USE_BEDROCK pass; the session's own variables don't.
-const INHERITED = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AGENT_SDK_[A-Z0-9_]*|CLAUDE_CODE_(?!USE_|MAX_|DISABLE_)[A-Z0-9_]*)$/;
+// CLAUDE_CODE_USE_BEDROCK pass; the session's own variables don't. Nor does
+// ELECTRON_RUN_AS_NODE, from the desktop app (mcp/node.mjs) or an editor such
+// as VS Code: an Electron program started in a pane would run as plain Node.
+const INHERITED = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AGENT_SDK_[A-Z0-9_]*|CLAUDE_CODE_(?!USE_|MAX_|DISABLE_)[A-Z0-9_]*|ELECTRON_RUN_AS_NODE)$/;
 const ownEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !INHERITED.test(k)));
 
 export const C = { reset: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[2m", cyan: "\x1b[36m", red: "\x1b[31m", hi: "\x1b[1;30;43m" };

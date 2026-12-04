@@ -347,9 +347,10 @@ Home ─> useChat tool loop ─> /bob-api (dev server) ─> mcp/server.mjs ─> 
   cost and task id. Each sits where the call happened (`Fact.at`). A change's
   latest trace carries **Apply to my files** and **Discard**, or says it was
   applied: the orchestrator applies an approved change itself.
-- **Security is shared.** One level, in `mcp/settings.local.json`, governs both
-  server copies (the dev server's and Claude Code's). Vite's watcher ignores
-  that file — watching it reloaded the page on every change.
+- **Security is shared.** One level, in `~/.orchestrator/settings.json`, governs
+  every server copy (the bridge's, Claude Code's, dev mode's, the desktop app's).
+  It moved out of `mcp/` (2026-12-03) because the desktop app's code is read-only;
+  the old `mcp/settings.local.json` is read until the new file exists.
 
 Verified with a scripted model in headless Chrome against the real server:
 tools offered, tool call streamed and reassembled, scanner answered, result
@@ -453,7 +454,7 @@ offered now); ICA from Supabase's network is untested.
 | `mcp/bobstore.mjs` | Reads Bob's own task store (SQLite), which is how a run in Bob's UI reports back |
 | `src/components/HackerWorkspace.tsx`, `HackerLaunch.tsx`, `TermView.tsx` | Dev mode's page: the layout, the launcher, one xterm.js pane |
 | `mcp/redact.mjs` | Outbound redaction and forbidden paths, per security level |
-| `mcp/settings.mjs` | The shared security level (`mcp/settings.local.json`) |
+| `mcp/settings.mjs` | The shared security level (`~/.orchestrator/settings.json`) |
 | `.mcp.json` | Registers the server with Claude Code for this repo |
 | `vite.config.ts` | Dev-server plugins, including the `/ica-gw` forwarder (no longer used by the page) and the `/bob-api` bridge |
 | `supabase/` | Accounts: the credentials migration, the `keys` and `chat` Edge Functions, Auth settings and the code email |
@@ -1188,6 +1189,17 @@ trips, and small single-file tasks where routing through Bob costs more than a
 direct read. No measured numbers yet — get them by running representative
 migration tasks with and without Bob and comparing orchestrator tokens per
 completed task.
+
+**A Mac desktop app for colleagues, not a hosted app (2026-12-03).** The work
+runs where the repository, Bob and the user's keys are, and a web page can't
+start programs on a visitor's machine, so no hosted backend can do it. The app
+is Electron around the same page and bridge as `pnpm dev`: the bridge moved out
+of `vite.config.ts` into `mcp/web/api.mjs`, which the dev server and the app's
+own server (`mcp/web/serve.mjs`, `127.0.0.1:8444`) both mount. No budget for an
+Apple Developer ID, so it is ad-hoc signed (a downloaded copy opens through
+"Open Anyway"); Mac only for now, one dmg for Apple silicon and one for Intel.
+The website (Vercel, the user's own domain) is the download and setup page:
+`site/`, static, linking to the newest GitHub release's dmgs by their fixed names.
 
 ---
 

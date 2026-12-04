@@ -1,6 +1,7 @@
 node_modules/
 dist/
-build/
+# Only the top-level build output: desktop/build/ and docs/orchestrator/build/ are source.
+/build/
 .cache/
 .env*
 .vite/
@@ -24,3 +25,6 @@ logs/
 mcp/settings.local.json*
 mcp/repos.local.json*
 .DS_Store
+
+# The desktop app's builds (electron-builder).
+release/

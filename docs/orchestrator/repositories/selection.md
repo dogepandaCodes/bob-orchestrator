@@ -1,5 +1,5 @@
 <!-- title: Repository Selection -->
-<!-- keywords: repository, ORCHESTRATOR_REPO, repos.local.json, recent repos, refused folders -->
+<!-- keywords: repository, ORCHESTRATOR_REPO, repos.json, recent repos, refused folders -->
 <!-- summary: How each server copy picks its repository, which folders it refuses, and what it remembers. -->
 # Repository Selection
 
@@ -30,9 +30,10 @@ The comparison uses the folder's real path, so a symlink into a refused folder i
 
 ## Saved state
 
-`repos.local.json`, next to the server's code, holds `current` and `recent` (up to 8 earlier
-choices, newest first, no duplicates). It is written through a temporary file and a rename, is
-listed in `.gitignore`, and is ignored by the dev server's watcher.
+`~/.orchestrator/repos.json` (under `ORCHESTRATOR_HOME` when set) holds `current` and `recent` (up
+to 8 earlier choices, newest first, no duplicates). It is written through a temporary file and a
+rename. While it doesn't exist, `repos.local.json` next to the server's code, where earlier
+versions kept it, is read instead.
 
 ## Repo list
 

@@ -3,8 +3,9 @@
 <!-- summary: The checks that limit /bob-api to this machine and this page, and what they leave open. -->
 # Bridge Local-Only Checks
 
-The dev server listens on every interface by default, but the `/bob-api` routes read and change
-the user's repository, so each request must pass three checks.
+The dev server listens on every interface by default (the desktop app's server on `127.0.0.1`
+only), but the `/bob-api` routes read and change the user's repository, so each request must
+pass three checks.
 
 ## Checks
 

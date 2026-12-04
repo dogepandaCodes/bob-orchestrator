@@ -11,7 +11,7 @@
  * Env:  ORCHESTRATOR_REPO=/path/to/repo   (at startup; default: the Bob page's last
  *         choice, then cwd. The page switches it at runtime.)
  *       ORCHESTRATOR_SECURITY=none|restricted|private   (default: restricted;
- *         mcp/settings.local.json, written by the Bob page, overrides it)
+ *         ~/.orchestrator/settings.json, written by the Bob page, overrides it)
  *       BOB_API_KEY=…                     (Bob Shell's own; an Inference key)
  *       BOB_BIN=/path/to/bob              (optional; scanner is used without it)
  *       BOB_MAX_PARALLEL=3                (Bob runs at once; more queue)

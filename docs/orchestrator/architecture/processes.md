@@ -8,7 +8,9 @@
 | Process | Started by | Connection | Stops when |
 |---|---|---|---|
 | `vite` dev server | The `dev` script | HTTP on `PORT` (default `8443`), host `FIGMA_DEV_SERVER_HOST` (default `0.0.0.0`), `strictPort` | Stopped by hand |
-| MCP server, web copy | The bridge, on the first `/bob-api` request that needs it | `node` with the dev server's environment; JSON-RPC over stdin and stdout; stderr lines logged as `[bob]` | The dev server's HTTP server closes, or an `.mjs` file in the server's folder changes |
+| Desktop app | The user, from the Dock or Finder | An Electron window on the app's server; reads the login shell's environment first | Its window closes, or the user quits |
+| App's server | The desktop app, in its own process (or `node mcp/web/serve.mjs`) | HTTP on `127.0.0.1:8444` (`ORCHESTRATOR_PORT`, or `PORT` when run alone): the built page and the bridge | The app quits |
+| MCP server, web copy | The bridge (dev server or app's server), on the first `/bob-api` request that needs it | Node with the bridge's environment; JSON-RPC over stdin and stdout; stderr lines logged as `[bob]` | The server closes, or (dev server) an `.mjs` file in the server's folder changes |
 | MCP server, client copy | An MCP client from `.mcp.json` | The client's stdio | The client closes stdin |
 | Terminal host | The bridge, on `/bob-api/hacker/open` or the `/bob-api/term` WebSocket | Unix socket `~/.orchestrator/term.sock`, mode `0o600` | `POST /shutdown`, `SIGTERM`, or ten minutes with no session and no page connected |
 | Orchestrator CLI | The terminal host, in a pty | Working directory is the chosen repo | It exits; Enter in its pane restarts it |
@@ -23,6 +25,15 @@
 - Changing a server `.mjs` file kills the running copy, so the next request runs the new code.
 - An aborted page request sends `notifications/cancelled` for that request id, which aborts the
   Bob run behind it.
+
+## Dev server
+
+- An edit to the MCP server's files or to the bridge's code does not restart the dev server or
+  reload the page.
+- The web copy of the MCP server runs the new code on its next request, as above.
+- The bridge's code runs inside the dev server and is loaded once, so after an edit the page
+  offers a restart in a small notice. Choosing it restarts the dev server, which reloads the page.
+  See [build, dev server config](../build/vite-config.md).
 
 ## Terminal host
 
@@ -51,6 +62,9 @@
 | `ORCHESTRATOR_MAX_TURNS` | MCP server, terminal host | Optional turn cap per Bob run; none by default |
 | `ORCHESTRATOR_RUN_TIMEOUT` | MCP server, terminal host | Optional time cap per Bob run, in seconds; none by default |
 | `BOB_API_KEY` | MCP server | Only whether it is set, for the status report |
+| `ELECTRON_RUN_AS_NODE` | The desktop app's own executable | Set by `mcp/node.mjs` on the MCP server and terminal host it starts, so they run as Node; panes drop it |
+| `ORCHESTRATOR_PORT` | Desktop app | Its server's port; default `8444` |
+| `ORCHESTRATOR_SMOKE` | Desktop app | Loads the page with no window, logs whether it rendered, and quits |
 
 ## See Also
 

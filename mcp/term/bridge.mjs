@@ -2,7 +2,7 @@ import { icaEfforts, installedClis, ownModels } from "./clis.mjs";
 import { ensureHost, hostHealth, hostRequest, pipeUpgrade } from "./client.mjs";
 
 /**
- * Dev mode for the dev server's /bob-api routes (vite.config.ts): status,
+ * Dev mode for the bridge's /bob-api routes (mcp/web/api.mjs): status,
  * open, close, and the orchestrator's model and effort. The terminals themselves
  * reach the page over the WebSocket that pipeUpgrade hands to the host.
  */

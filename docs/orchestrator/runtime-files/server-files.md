@@ -1,5 +1,5 @@
 <!-- title: Server-Side State Files -->
-<!-- keywords: ~/.orchestrator, settings.local.json, repos.local.json, term.sock, host.log -->
+<!-- keywords: ~/.orchestrator, settings.json, repos.json, term.sock, host.log -->
 <!-- summary: Every file and folder the server side writes, who reads it, and when it changes. -->
 # Server-Side State Files
 
@@ -16,22 +16,19 @@ id and a rename; the CLI config files are written in place.
 | `sessions/<id>.json` | The terminal host, at a dev-mode conversation's first Enter and as it goes on; any server copy for a title or summary | Every server copy (the history list, excerpts, resume) and the host | Until a delete request removes it; see [session history](../dev-mode/session-history.md) |
 | `kg-updates/<id>.json` | Any server copy, when an applied change touched knowledge-graph pages | The knowledge graph pane and reader; approval rewrites it | Kept after approval, marked `approved` |
 | `term.sock` | The terminal host on start, mode `0o600` | The bridge, the MCP server under the CLI | Removed by the host that bound it, on exit |
-| `hacker/host.log` | The terminal host's output, appended | People | Grows; never rotated in code |
+| `hacker/host.log` | The terminal host's output, appended | People; a Bob run that lists it in `read_outside`, the one file here it may ([approval prompts](../dev-mode/approval-prompts.md)) | Grows; never rotated in code |
 | `hacker/cli/claude-mcp.json` | The host, before starting Claude Code | Claude Code | Rewritten on each start |
 | `hacker/cli/opencode.json`, `hacker/cli/team-lead.md` | The host, before starting OpenCode | OpenCode | Rewritten on each start |
+| `settings.json` | `orchestrator/setSecurity`, `orchestrator/setRolesUseSkills`: `security`, `rolesUseSkills` | Every server copy, on every call | Rewritten on each change; see [MCP server, settings](../mcp-server/settings.md) |
+| `repos.json` | `orchestrator/setRepo`: `current`, `recent` | Every server copy, at startup and for the repo list | Rewritten on each choice; see [repositories, selection](../repositories/selection.md) |
 
 None of these files holds a key: agent keys reach the CLI only as environment variables.
 
 ## Next to the server's code
 
-| File | Keys | Written by | Read |
-|---|---|---|---|
-| `settings.local.json` | `security`, `rolesUseSkills` | `orchestrator/setSecurity`, `orchestrator/setRolesUseSkills` | On every call, by every copy |
-| `repos.local.json` | `current`, `recent` | `orchestrator/setRepo` | At startup, and for the repo list |
-
-Both are in `.gitignore` and ignored by the dev server's file watcher. See
-[MCP server, settings](../mcp-server/settings.md) and
-[repositories, selection](../repositories/selection.md).
+Earlier versions kept the two settings files here, as `settings.local.json` and
+`repos.local.json`. Nothing writes them now: each is read only while its `~/.orchestrator`
+counterpart doesn't exist. Both stay in `.gitignore`, and the desktop app never ships them.
 
 ## In the user's repository
 

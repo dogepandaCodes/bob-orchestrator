@@ -1,0 +1,72 @@
+<!-- title: Download Site -->
+<!-- keywords: download page, site/, Vercel, GitHub Releases, dmg links, setup guide -->
+<!-- summary: The static page colleagues download the Mac app from, where its links point, and how it is deployed. -->
+# Download Site
+
+`site/` is a static page, separate from the app, where people download the Mac app and set it up.
+It has no build step and loads nothing from other sites.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `site/index.html` | The page: the two download buttons, the tools to install first, the install and first-run steps, and help |
+| `site/style.css` | Its styles, light and dark from the system setting |
+| `site/main.js` | Copy buttons on each command, and a "Matches this Mac" mark on one download when the browser tells the chip |
+| `site/favicon.svg` | The mark, also shown in the header |
+| `site/vercel.json` | Vercel settings: no framework, clean URLs, and a content security policy that allows only the site's own files |
+
+The page works without `main.js`. The chip comes from the browser's architecture hint (Chrome and
+Edge) or from a graphics renderer named `Apple M…`; nothing is taken to mean Intel except the hint.
+A visitor not on a Mac gets a note saying the app is Mac only.
+
+## Download links
+
+Each button links to
+`https://github.com/dogepandaCodes/bob-orchestrator/releases/latest/download/<file>`, which serves the
+file of that name from the newest published release. The names are the ones
+`electron-builder.yml` gives the installers, `Orchestrator-arm64.dmg` and `Orchestrator-x64.dmg`,
+so the page never changes for a new version. Until a release is published, the buttons lead to
+GitHub's 404 page.
+
+To publish one, build the installers, then create a release with both files attached:
+
+```sh
+npm run desktop:mac
+gh release create v1.0.0 release/Orchestrator-arm64.dmg release/Orchestrator-x64.dmg --title "Orchestrator 1.0.0"
+```
+
+A draft or a pre-release is not "latest". Raise `version` in `package.json` before each build.
+
+## Deploying on Vercel
+
+1. Import the GitHub repository as a Vercel project.
+2. Set **Root Directory** to `site` and **Framework Preset** to Other; leave the build command empty.
+3. After the first deploy, add the domain under the project's **Domains** settings and set the DNS
+   records Vercel shows.
+
+Vercel deploys the production branch to the domain and other branches to preview addresses. The
+page is not in the app's build: the dev server does not watch `site/`, and Tailwind does not scan it.
+
+## Kept in step
+
+`test/site.test.mjs` fails when:
+
+- a button's file name differs from what `electron-builder.yml` builds;
+- a file the page loads is missing from `site/`;
+- an in-page link has no target;
+- the macOS version the page asks for is not Electron's minimum (`LSMinimumSystemVersion`; skipped
+  when Electron isn't downloaded).
+
+## Known gaps
+
+- The app's **Open setup guide** button (`SETUP_URL` in `desktop/main.mjs`) points at the
+  repository's readme until the site has its domain.
+- The page names commands to install Bob Shell and the coding CLIs; they are copied from the Bob page
+  and `mcp/term/clis.mjs` by hand, and no test compares them.
+
+## See Also
+
+- [desktop app](desktop-app.md) -- what the installers contain and how they are signed
+- [scripts, toolchain](scripts-and-toolchain.md) -- `desktop:mac`, which builds them
+- [accounts, setup](../accounts/setup.md) -- the email sender colleagues' sign-in codes need

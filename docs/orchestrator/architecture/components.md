@@ -3,7 +3,8 @@
 <!-- summary: The parts of Orchestrator, where each runs, and what each talks to. -->
 # Orchestrator Components
 
-Orchestrator is a single-page React app served by the `vite` dev server, a Node MCP server named
+Orchestrator is a single-page React app served by the `vite` dev server or, built, by the
+[desktop app](../build/desktop-app.md), a Node MCP server named
 `orchestrator-bob` (version `0.3.0`) that runs IBM Bob for the model, for dev mode a separate
 terminal host process, and a Supabase project for accounts.
 
@@ -11,19 +12,23 @@ terminal host process, and a Supabase project for accounts.
 
 | Part | Runs in | Does | Talks to |
 |---|---|---|---|
-| Web app | Browser | Chat, the Bob settings page, saved sessions, the dev-mode workspace | Supabase Auth and the two functions; `/bob-api` on the dev server |
+| Web app | Browser, or the desktop app's window | Chat, the Bob settings page, saved sessions, the dev-mode workspace | Supabase Auth and the two functions; `/bob-api` on the server that served it |
 | Accounts | Supabase: Auth, the `credentials` table, Edge Functions `keys` and `chat` | Sign-in; sealed provider keys; every provider request, key attached | Provider APIs and ICA gateways over HTTPS |
-| Dev-server bridge | The `vite` dev server, plugins `bob-bridge` and `ica-gateway-proxy` | Serves `/bob-api/<route>`, the `/bob-api/term` WebSocket, and the `/ica-gw` forwarder | MCP server over stdio; terminal host over a Unix socket; ICA hosts over HTTPS |
+| Bridge | `mcp/web/api.mjs`, in the `vite` dev server (plugin `bob-bridge`) or the app's server | Serves `/bob-api/<route>`, the `/bob-api/term` WebSocket, and the `/ica-gw` forwarder | MCP server over stdio; terminal host over a Unix socket; ICA hosts over HTTPS |
+| Desktop app | Electron (`desktop/main.mjs`), with the app's server (`mcp/web/serve.mjs`) in the same process | Serves the built page and the bridge on `127.0.0.1:8444`, and shows the page in a window | The page; everything the bridge talks to |
 | MCP server | A Node child process | Model-facing tools, plus `orchestrator/<method>` calls for the page | `bob`, `git`, the terminal host in dev mode |
 | Terminal host | A detached Node process | Real terminals (ptys) for the orchestrator CLI and each Bob role | The page through the bridge; the MCP server under the CLI |
 | Bob Shell | The `bob` command | Runs each role (explorer, verifier, implementer, reviewer) as a Bob custom mode | The repository's files |
 | Orchestrator CLI | A pty in the terminal host | Claude Code (`claude`), Codex (`codex`) or OpenCode (`opencode`) as team lead | Its own MCP server copy; a model provider or an ICA gateway |
 
-## Development-only serving
+## Two ways to serve
 
-`bob-bridge` and `ica-gateway-proxy` declare `apply: 'serve'`, so they exist only under `vite`
-(the `dev` script). The bundle from `vite build` carries no `/bob-api` or `/ica-gw` handler; how a
-built app would reach the MCP server is not established.
+- The `dev` script: `vite` serves the source with hot reload and mounts the bridge.
+- The desktop app, or `node mcp/web/serve.mjs`: the app's server serves the `vite build` bundle
+  from `dist/` and mounts the same bridge, on `127.0.0.1` only.
+
+The bundle alone, on a static host such as Figma Make's deploy, has no bridge: chat could sign
+in, but nothing that needs this machine would work.
 
 ## Two kinds of client
 

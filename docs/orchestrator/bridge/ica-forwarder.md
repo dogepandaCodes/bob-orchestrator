@@ -1,9 +1,10 @@
 <!-- title: ICA Gateway Forwarder -->
 <!-- keywords: /ica-gw, ICA gateway, forwarder, LiteLLM headers, CORS -->
-<!-- summary: How the dev server forwards the page's ICA requests to IBM hosts, and what it logs. -->
+<!-- summary: How the bridge forwards the page's ICA requests to IBM hosts, and what it logs. -->
 # ICA Gateway Forwarder
 
-The `ica-gateway-proxy` plugin lets the page call an ICA server through the dev server. The code
+The bridge's `/ica-gw` route (`mcp/web/api.mjs`) lets the page call an ICA server through the dev
+server or the desktop app's server. The code
 comment says ICA allows cross-origin calls only from IBM domains, so the browser cannot call it
 directly; that is ICA's behavior and is not shown here. The page picks the server, so the target
 is part of the path. The chat no longer uses it: its ICA requests go through the
@@ -34,7 +35,8 @@ The upstream status and headers come back, except `content-encoding`, `content-l
 
 ## Log line
 
-For a path ending `/chat/completions`, the dev server logs one line: the model the request asked
+For a path ending `/chat/completions`, the bridge logs one line (in the dev server's output, or the
+desktop app's log): the model the request asked
 for, the upstream status, the first `"model"` the response stream names, and any `x-litellm-*`
 response header whose name mentions model, fallback, retries or api-base. Keys and message text
 are not logged.
@@ -45,7 +47,8 @@ are not logged.
   host of `0.0.0.0`, any machine that can reach the dev server's port can send requests through
   this machine to any `https` host under `ibm.com`, including hosts reachable only from this
   machine's network. The `https`-only and `ibm.com` host rules, the three-header allow-list, and
-  manual redirects limit it; the forwarder adds no credentials of its own.
+  manual redirects limit it; the forwarder adds no credentials of its own. The desktop app's
+  server listens on `127.0.0.1` only, so this applies to the dev server.
 
 These are security-sensitive; route follow-up through the security process.
 

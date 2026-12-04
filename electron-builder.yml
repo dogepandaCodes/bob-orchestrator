@@ -1,0 +1,35 @@
+# The desktop app's package: `npm run desktop:mac` builds release/Orchestrator-arm64.dmg (Apple
+# silicon) and release/Orchestrator-x64.dmg (Intel). Names without a version, so a download page can
+# link to the latest release's files.
+# Unsigned by an Apple Developer ID: desktop/build/adhoc-sign.cjs gives it an ad-hoc signature,
+# so a downloaded copy opens through System Settings > Privacy & Security > Open Anyway.
+appId: app.orchestrator.desktop
+productName: Orchestrator
+directories:
+  output: release
+  buildResources: desktop/build
+files:
+  - package.json
+  - desktop/main.mjs
+  - dist/**
+  - mcp/**
+  # Settings an earlier version kept next to the code: this machine's, never shipped.
+  - "!mcp/**/*.local.json*"
+  - "!mcp/README.md"
+  # node-pty's builds for other systems.
+  - "!node_modules/node-pty/prebuilds/win32-*/**"
+  - "!node_modules/node-pty/prebuilds/linux-*/**"
+# Plain files, not an archive: the app starts its own scripts with its Node and runs node-pty's helper.
+asar: false
+# node-pty ships a Node-API build that Electron's Node loads as is.
+npmRebuild: false
+afterPack: desktop/build/adhoc-sign.cjs
+mac:
+  identity: null
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+dmg:
+  title: Orchestrator
+  artifactName: ${productName}-${arch}.${ext}

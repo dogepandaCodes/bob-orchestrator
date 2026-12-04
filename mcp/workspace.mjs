@@ -1,10 +1,11 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { repoTop } from "./changes.mjs";
+import { stateFile } from "./statefile.mjs";
 
 /**
  * Which repository this copy of the server works in, and how the user picks it.
@@ -15,24 +16,12 @@ import { repoTop } from "./changes.mjs";
  *
  * At startup: ORCHESTRATOR_REPO > the last choice saved here > cwd.
  */
-const FILE = join(dirname(fileURLToPath(import.meta.url)), "repos.local.json");
+// ~/.orchestrator/repos.json; before, repos.local.json next to this file.
+const STATE = stateFile("repos.json", join(dirname(fileURLToPath(import.meta.url)), "repos.local.json"));
 const MAX_RECENT = 8;
 
-function readFile() {
-  try {
-    const parsed = JSON.parse(readFileSync(FILE, "utf8"));
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function save(state) {
-  // Write-then-rename, as with the security level: never half a file.
-  const tmp = `${FILE}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
-  renameSync(tmp, FILE);
-}
+const readFile = () => STATE.read();
+const save = (state) => STATE.write(state);
 
 const initial = () => {
   if (process.env.ORCHESTRATOR_REPO) return resolve(process.env.ORCHESTRATOR_REPO);
