@@ -38,6 +38,10 @@ gh release create v1.0.0 release/Orchestrator-arm64.dmg release/Orchestrator-x64
 
 A draft or a pre-release is not "latest". Raise `version` in `package.json` before each build.
 
+The app's **Open setup guide** button (`SETUP_URL` in `desktop/main.mjs`) opens the newest
+release's page, so each release's notes carry the setup steps and a link to this site.
+`gh release edit` changes them without a new build.
+
 ## Deploying on Vercel
 
 1. Import the GitHub repository as a Vercel project.
@@ -60,8 +64,6 @@ page is not in the app's build: the dev server does not watch `site/`, and Tailw
 
 ## Known gaps
 
-- The app's **Open setup guide** button (`SETUP_URL` in `desktop/main.mjs`) points at the
-  repository's readme until the site has its domain.
 - The page names commands to install Bob Shell and the coding CLIs; they are copied from the Bob page
   and `mcp/term/clis.mjs` by hand, and no test compares them.
 

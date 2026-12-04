@@ -13,8 +13,9 @@ import { join } from "node:path";
  */
 
 const PORT = Number(process.env.ORCHESTRATOR_PORT) || 8444;
-// Where the setup guide will live; until then, the repository's.
-const SETUP_URL = "https://github.com/dogepandaCodes/bob-orchestrator#readme";
+// The newest release's page: its notes carry the setup steps and a link to the download site, and
+// can be edited without a new build.
+const SETUP_URL = "https://github.com/dogepandaCodes/bob-orchestrator/releases/latest";
 // In-window navigation the sign-in needs: the Supabase project and the OAuth providers. Anything else opens in the browser.
 const SIGN_IN_HOSTS = [/\.supabase\.co$/, /^github\.com$/, /^accounts\.google\.com$/];
 
