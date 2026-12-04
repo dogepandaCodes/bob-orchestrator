@@ -1,14 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { PROVIDERS, type ProviderId } from "../lib/themes";
 import type { Turn } from "../lib/useChat";
-import { useHacker, type BobChange, type BobRepo, type DevSession, type Fact, type HackerActResult, type HackerAuth, type HackerCliId } from "../lib/bob";
+import { useHacker, type BobChange, type BobRepo, type DevResumeRequest, type DevSession, type Fact, type HackerActResult, type HackerAuth, type HackerCliId } from "../lib/bob";
 import { currentSessionId, isStored, saveSession, titleOf, trailOf } from "../lib/sessions";
 import { EFFORT_LABEL, type Effort, type ModelOption } from "../lib/providers";
 import { ProviderBadge, ProviderMark } from "../components/Logos";
 import { CornerMark } from "../components/CornerMark";
 import { AccountDial } from "../components/AccountDial";
 import { ModelSelector } from "../components/ModelSelector";
-import HackerWorkspace, { providerOfSession } from "../components/HackerWorkspace";
+import HackerWorkspace from "../components/HackerWorkspace";
+import { providerOfSession } from "../lib/sessionProvider";
 import HackerLaunch from "../components/HackerLaunch";
 import CloseDevModal from "../components/CloseDevModal";
 import SessionLock from "../components/SessionLock";
@@ -19,7 +20,7 @@ import { loadAgentKeys, rememberChoice } from "../lib/agentKeys";
 import { cachedKeys } from "../lib/keys";
 import { providerOfCli } from "../../mcp/term/shellTheme.mjs";
 import { isResumeRefusal, resumeAuth, whyNotResumable } from "../lib/resumeAuth";
-import { ModalPresence } from "../lib/usePresence";
+import ModalPresence from "../components/ModalPresence";
 
 /** A chat as autosave will write it: the conversation, under the id it belonged to when it changed. */
 interface Unsaved {
@@ -525,16 +526,16 @@ function DevToggle({ hacker, provider, dark, onOpen }: { hacker: Hacker; provide
 /**
  * The Implementer's open changes, for dev mode's Changes drawer. The
  * orchestrator applies what the reviewer approves; Apply and Discard here cover
- * the rest. It makes changes this page didn't ask for, so the list refreshes.
+ * the rest. It makes changes this page didn't ask for, so the page re-reads
+ * the list every few seconds while dev mode is open, drawer or not.
  */
 function ChangeList() {
   const ctx = useContext(ChangesContext);
+  // Opens fresh; Home's poll keeps it so. Keyed on `reload`, which stays put, not on `ctx`, which changes with every list read.
+  const reload = ctx?.reload;
   useEffect(() => {
-    if (!ctx) return;
-    void ctx.reload().catch(() => {});
-    const t = window.setInterval(() => void ctx.reload().catch(() => {}), 4000);
-    return () => window.clearInterval(t);
-  }, [ctx]);
+    void reload?.().catch(() => {});
+  }, [reload]);
   const open = (ctx?.list ?? []).filter((c) => c.status === "open");
   if (open.length === 0) {
     return (
@@ -591,7 +592,9 @@ export function Home({
   onDevResumeHandled,
   onDevProvider,
   onTransition,
+  onReleaseHold,
   onWorkspaceShown,
+  onWorkspaceHidden,
   auth,
   keysReady,
   onSignIn,
@@ -629,15 +632,19 @@ export function Home({
   onSelectRepo?: (path: string) => Promise<void>;
   /** Starts a fresh chat: the one on screen stays saved. */
   onNewChat: () => void;
-  /** A dev-mode conversation the Context page asked to reopen; handed over once. */
-  devResume?: DevSession | null;
+  /** A dev-mode conversation the Context page asked to reopen, with the overlay held since its click; handed over once. */
+  devResume?: DevResumeRequest | null;
   onDevResumeHandled?: () => void;
   /** The provider behind the open dev session, null once it is closed or has none; the app wears its theme. */
   onDevProvider?: (provider: ProviderId | null) => void;
-  /** Holds the transition overlay during an async operation such as opening dev mode. */
-  onTransition?: (provider: ProviderId, task: () => Promise<boolean>) => Promise<boolean>;
+  /** Holds the transition overlay during an async operation such as opening dev mode; `token` carries on the hold a resume began. */
+  onTransition?: (provider: ProviderId, task: () => Promise<boolean>, opts?: { token?: number }) => Promise<boolean>;
+  /** Fades out the hold a resume began, when it ends without a task; resolves once it is gone. */
+  onReleaseHold?: (token: number) => Promise<void>;
   /** Notifies that the workspace is open and ready to be shown. */
   onWorkspaceShown?: () => void;
+  /** Notifies that no workspace is open, so a session opened next is the one to wait for. */
+  onWorkspaceHidden?: () => void;
   auth: AuthState;
   /** The account's connections have loaded (false while signed out or loading). */
   keysReady: boolean;
@@ -720,7 +727,7 @@ export function Home({
     setResuming(null);
   };
   // The host's word over the WebSocket, once heard, decides; the HTTP status only until then.
-  const live = useTermSession(Boolean(hacker.status?.session.open) || hacker.busy === "open");
+  const live = useTermSession(Boolean(hacker.status?.session.open) || hacker.busy === "open" || Boolean(termSocket.session?.open));
   const session = chooseSession(live, hacker.status?.session);
   // The app wears the open session's provider. Nothing is reported until the
   // session is known, and nothing on unmount: this page is left for the others
@@ -731,15 +738,56 @@ export function Home({
     if (sessionKnown) onDevProvider?.(sessionProvider);
   }, [sessionKnown, sessionProvider, onDevProvider]);
   useEffect(() => {
-    if (session.open) {
-      onWorkspaceShown?.();
+    if (session.open) onWorkspaceShown?.();
+    else onWorkspaceHidden?.();
+  }, [session.open, onWorkspaceShown, onWorkspaceHidden]);
+  // A model or effort typed into Claude Code's or Codex's pane (`/model`, `/effort`) reaches the toolbar as a
+  // new frame of the same session; it is remembered for the next start as a toolbar pick is. Not
+  // the first frame of a session, nor a new session's or a resumed one's.
+  const sessionKey = session.open ? workspaceKey(session) : null;
+  const liveCli = session.open ? (session.cli ?? null) : null;
+  const liveKind = session.open ? (session.auth?.kind ?? null) : null;
+  const liveModel = session.open ? (session.auth?.model ?? null) : null;
+  const liveEffort = session.open ? (session.auth?.effort ?? null) : null;
+  const lastChoice = useRef<{ key: string; model: string | null; effort: string | null } | null>(null);
+  useEffect(() => {
+    const before = lastChoice.current;
+    lastChoice.current = sessionKey ? { key: sessionKey, model: liveModel, effort: liveEffort } : null;
+    if (!before || before.key !== sessionKey || !liveCli || !liveKind) return;
+    if (before.model !== liveModel || before.effort !== liveEffort) {
+      rememberChoice(liveCli, liveKind, { model: liveModel ?? undefined, effort: liveEffort });
     }
-  }, [session.open, onWorkspaceShown]);
+  }, [sessionKey, liveCli, liveKind, liveModel, liveEffort]);
+  // The orchestrator applies changes on its own, and the workspace reads this list
+  // for its open count and to refresh the knowledge graph at once, so re-read it
+  // while dev mode is open, whether or not the Changes drawer is. Not while hidden.
+  useEffect(() => {
+    if (!session.open || !onReloadChanges) return;
+    const tick = () => {
+      if (!document.hidden) void onReloadChanges().catch(() => {});
+    };
+    tick();
+    const t = window.setInterval(tick, 4000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [session.open, onReloadChanges]);
+  // Set once this page is gone, so a flow that outlives it does not act on it.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // Dev mode's terminals follow the app, light or dark. The host gets the
   // colours too, before Dev mode opens, so programs start out matching.
   const termColours = useMemo(() => termThemes(theme, dark), [theme, dark]);
   useEffect(() => termSocket.setAppearance(termAppearance(termColours)), [termColours]);
   const openChanges = (changes ?? []).filter((c) => c.status === "open").length;
+  const appliedChanges = (changes ?? []).filter((c) => c.status === "applied").length;
 
   const signedIn = auth.status === "signedIn";
   // Dev mode needs a session whenever sign-in is set up. One that ends leaves
@@ -754,15 +802,18 @@ export function Home({
   };
 
   const runTaskWithTransition = useMemo(() => {
-    return onTransition ?? ((_provider: ProviderId, task: () => Promise<boolean>) => task());
+    return onTransition ?? ((_provider: ProviderId, task: () => Promise<boolean>, _opts?: { token?: number }) => task());
   }, [onTransition]);
 
   // Reopens a past dev conversation directly with its stored credentials, or prompts for sign-in.
+  // With the `token` of the hold begun at the click, it runs inside that overlay. A launcher it
+  // needs waits for the overlay to fade out, then fades in.
   const openDevConversation = useCallback(
-    async (rec: DevSession, shouldCloseFirst = false) => {
+    async (rec: DevSession, shouldCloseFirst = false, token?: number) => {
       hacker.setError(null);
       const provider = providerOfCli(rec.cli, rec.auth.model) ?? theme;
-      return runTaskWithTransition(provider, async () => {
+      const after: { signIn?: { rec: DevSession; reason: string } } = {};
+      const ok = await runTaskWithTransition(provider, async () => {
         if (shouldCloseFirst) {
           const closed = await hacker.close();
           if (!closed.ok) return false;
@@ -785,8 +836,7 @@ export function Home({
         const authRes = resumeAuth(rec, storedKeys, cliSpec);
         if (!authRes.ok) {
           hacker.setError(null);
-          setResuming({ rec, reason: authRes.message });
-          setLaunching(true);
+          after.signIn = { rec, reason: authRes.message };
           return false;
         }
         const openRes = await hacker.open(rec.cli, authRes.auth, rec.id);
@@ -799,17 +849,32 @@ export function Home({
           return false;
         }
         hacker.setError(null);
-        setResuming({ rec, reason: err || "Sign in to resume." });
-        setLaunching(true);
+        after.signIn = { rec, reason: err || "Sign in to resume." };
         return false;
-      });
+      }, { token });
+      if (after.signIn && mounted.current) {
+        setResuming(after.signIn);
+        setLaunching(true);
+      }
+      return ok;
     },
     [hacker, repo, onSelectRepo, runTaskWithTransition, theme],
   );
 
-  const resume = (rec: DevSession) => {
-    if (devAllowed) void openDevConversation(rec, false);
-    else onSignIn("Sign in to resume dev mode.", () => void openDevConversation(rec, false));
+  // Runs `next` once the hold begun at the click, if there is one, has faded out.
+  const afterRelease = (token: number | undefined, next: () => void) => {
+    if (!token) {
+      next();
+      return;
+    }
+    void (onReleaseHold?.(token) ?? Promise.resolve()).then(() => {
+      if (mounted.current) next();
+    });
+  };
+
+  const resume = (rec: DevSession, closeFirst: boolean, token?: number) => {
+    if (devAllowed) void openDevConversation(rec, closeFirst, token);
+    else afterRelease(token, () => onSignIn("Sign in to resume dev mode.", () => void openDevConversation(rec, closeFirst)));
   };
 
   const handleLaunchOpen = useCallback(
@@ -825,24 +890,34 @@ export function Home({
     [hacker, runTaskWithTransition, theme],
   );
 
-  // A conversation asked for from the Context page. Once the host's status is
-  // known: the open session either is that conversation, and the workspace
-  // shows it, or the user is asked to close it first (`pendingResume`); with
-  // none open, direct resume reopens it, in its own repo.
+  // A conversation asked for from the Context page, whose overlay has been held
+  // since the click. Once the host's status is known: the open session either
+  // is that conversation, and the workspace shows it, or it is turned off first
+  // (the user confirmed on Context) or the user is asked to close it
+  // (`pendingResume`); with none open, direct resume reopens it, in its own
+  // repo. Every way out but the reopen releases the hold.
   const [pendingResume, setPendingResume] = useState<DevSession | null>(null);
   const liveRecord = session.record;
   useEffect(() => {
     if (!devResume) return;
+    const { rec, closeFirst, token } = devResume;
     if (!hacker.status) {
-      if (hacker.error) onDevResumeHandled?.();
+      if (hacker.error) {
+        onDevResumeHandled?.();
+        void onReleaseHold?.(token);
+      }
       return;
     }
     onDevResumeHandled?.();
-    if (session.open) {
-      if (liveRecord !== devResume.id) setPendingResume(devResume);
+    if (session.open && liveRecord === rec.id) {
+      void onReleaseHold?.(token);
       return;
     }
-    resume(devResume);
+    if (session.open && !closeFirst) {
+      afterRelease(token, () => setPendingResume(rec));
+      return;
+    }
+    resume(rec, session.open, token);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per request, when the status arrives
   }, [devResume, hacker.status, hacker.error]);
   // A session that ends some other way leaves nothing to ask about.
@@ -854,8 +929,7 @@ export function Home({
     const rec = pendingResume;
     if (!rec || hacker.busy === "close") return;
     setPendingResume(null);
-    if (devAllowed) void openDevConversation(rec, true);
-    else onSignIn("Sign in to resume dev mode.", () => void openDevConversation(rec, true));
+    resume(rec, true);
   };
 
   useEffect(() => {
@@ -901,6 +975,7 @@ export function Home({
           error={hacker.error}
           changes={<ChangeList />}
           changeCount={openChanges}
+          appliedCount={appliedChanges}
         />
         </div>
         {auth.status === "signedOut" && !signingIn && (

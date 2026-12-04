@@ -21,9 +21,10 @@ touched. Plugin skills are listed but never written.
 | `~/.bob/db/bob.db`, `~/.bob/dev-db/bob.db` | Dev mode reads Bob's answers from them | `BOB_HOME` |
 | `<repo>/.bob/custom_modes.yaml`, `<repo>/.bob/plugins/<name>/custom_modes.yaml` | Refuse a run when the repo redefines an `orch-` slug | none |
 | Skill folders under the repo and `~/.bob` | The Bob page's skill list | none |
-| `~/.claude/projects/<folder>/<uuid>.jsonl` | Whether Claude Code saved a dev-mode conversation, so a model switch or the history can resume it; its user and assistant text, for a conversation's title and excerpt | `CLAUDE_CONFIG_DIR` |
+| `~/.claude/projects/<folder>/<uuid>.jsonl` | Whether Claude Code saved a dev-mode conversation, so a model switch or the history can resume it; its user and assistant text, for a conversation's title and excerpt; its size every 100 ms while dev mode runs Claude Code, and the bytes added to it, for the model and effort a `/model` or `/effort` typed into the pane reported; the `<folder>` is looked up first by the session's folder, then by searching them all | `CLAUDE_CONFIG_DIR` |
 | `~/.codex/state_<n>.sqlite` (highest `n`), table `threads` | Find dev mode's Codex thread to resume on a model switch or from the history, and its rollout file | `CODEX_HOME` |
-| The Codex thread's rollout file (`rollout_path`) | Message text for a conversation's excerpt | none |
+| The Codex thread's rollout file (`rollout_path`) | Message text for a conversation's excerpt, context meter token count, and `/model` settings applied at turns | none |
+| `~/.codex/config.toml` | The model and reasoning effort, read on change and baselined at start, resume and switch; applying is gated on recent typing | `CODEX_HOME` |
 | `~/.codex/models_cache.json` (model ids, names, levels only) | The models and effort levels Codex offers with its own account | `CODEX_HOME` |
 
 The role-mode plugin path and the skill folders always use the home folder; `BOB_HOME` changes
@@ -42,7 +43,7 @@ only where the task databases are read.
 
 - The Bob task database, Claude Code's projects folder, and Codex's state database and models
   cache are other programs' internal formats; their layout is not under this repository's control.
-- Besides the rollout file, nothing else in Codex's folder is read, its sign-in file included.
+- Besides the rollout file and `config.toml`, nothing else in Codex's folder is read, its sign-in file included.
 - Nothing is written into these programs' folders for the conversation history: its records are
   the app's own, under `~/.orchestrator/sessions`.
 

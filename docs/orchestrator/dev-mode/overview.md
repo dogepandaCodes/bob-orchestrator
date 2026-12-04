@@ -9,6 +9,7 @@ Dev mode, called hacker mode in the code and routes, runs the orchestrator as a 
 - [context meter, tokens used](context-meter.md) -- how full the orchestrator's context window is, from each CLI's own count
 - [session history, resume, origin](session-history.md) -- the record kept per conversation, its title and excerpt, reopening it and the changes it caused
 - [models, key check, switching](models.md) -- usable models for an ICA key, own-account models, defaults, the model switch
+- [model scan, early start](model-scan.md) -- how an ICA start takes its model before every probe has answered, and the background scan
 - [effort levels, start line](effort.md) -- reasoning effort per model, the launcher's start line, the toolbar menus, remembered choices
 - [Bob panes, runs, fallback](bob-panes.md) -- Bob's interface in a tab and how a run comes back
 - [approval prompts, read_outside](approval-prompts.md) -- how a tab answers Bob's prompts for reads outside its workspace

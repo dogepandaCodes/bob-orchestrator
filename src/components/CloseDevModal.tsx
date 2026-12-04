@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useModalPresence } from "../lib/usePresence";
+import { useModalPresence } from "../lib/useModalPresence";
 
 // Confirmation dialog before a dev session is closed to resume another one.
 export default function CloseDevModal({

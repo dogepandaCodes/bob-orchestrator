@@ -57,7 +57,7 @@ mode the user left. It starts light until dark is first turned on. See
 - Resuming a chat from the Context page skips both the lock and the confirm. It switches only if
   the chat's last provider is connected and not active. Resumed while a signed-in user's connections
   load, it switches, animated, once they have, and the load's own pick does not override it; signed
-  out, it does nothing more. A dev conversation reopens directly, holding the transition overlay.
+  out, it does nothing more. A dev conversation reopens inside an overlay begun at the click.
 - An open dev session moves the active provider, without the confirm, when its provider becomes
   known or changes (start, resume, reload, an OpenCode model switch) and is connected. The switch
   is quiet, with no fade or "Restoring conversation", as the theme changed with the session. It
@@ -82,9 +82,12 @@ tooltip names the account. See [accounts, sign-in](../accounts/sign-in.md).
 The app renders inside an error boundary: a render error shows a card with the message and a
 Reload button instead of a blank page. In development two more guards apply. A hot update still
 unfinished after 8 s reloads the page: Vite handles its messages one at a time, so an update whose
-module request hangs (the dev server restarting under it, as when an applied change edits the server's own code)
+module request hangs (the dev server restarting under it, as on an edit to its config or the Restart now button)
 would also hold back the reload that follows a restart. And a render error within 15 s of a hot
 update, a page half updated by a multi-file edit, reloads it, at most once in 30 s.
+
+A small notice, "Server code changed. Restart the dev server to use it.", with Restart now and
+dismiss buttons, appears when the dev server's bridge code changes; only Restart now reloads.
 
 ## Known gaps
 

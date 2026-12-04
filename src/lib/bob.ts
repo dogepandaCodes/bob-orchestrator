@@ -345,6 +345,15 @@ export interface DevSession {
   resumable: boolean;
 }
 
+/** A dev conversation the Context page asked to reopen, with the transition overlay held for it. */
+export interface DevResumeRequest {
+  rec: DevSession;
+  /** The user confirmed turning off the open session first. */
+  closeFirst: boolean;
+  /** The overlay held since the click; 0 when none was started (reduced motion). */
+  token: number;
+}
+
 /** A change a conversation led to. */
 export interface SessionChange {
   id: string;
@@ -414,8 +423,11 @@ export function useHacker() {
         setError(msg);
         outcome = { ok: false, error: msg };
       } finally {
-        setBusy(null);
-        await refresh();
+        try {
+          await refresh();
+        } finally {
+          setBusy(null);
+        }
       }
       return outcome;
     },

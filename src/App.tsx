@@ -25,10 +25,11 @@ import { deleteKey, fetchKeys, forgetKeys, localKeys, saveKey, type KeyMap } fro
 import { signOut, useAuth } from "./lib/auth";
 import { loadDark, saveDark } from "./lib/theme";
 import { primeModelCache, useChat, useModels } from "./lib/useChat";
-import { useBob, type DevSession } from "./lib/bob";
+import { useBob, type DevResumeRequest, type DevSession } from "./lib/bob";
 import { adoptSessionId, currentSessionId, loadSession, startSessionId, type SavedSession } from "./lib/sessions";
 import { makeDrafter } from "./lib/skillDraft";
 import { makeSummarizer } from "./lib/summarize";
+import { providerOfCli } from "../mcp/term/shellTheme.mjs";
 
 const PROGRESS_THRESHOLD = 400;
 const MIN_HOLD = 250;
@@ -140,7 +141,7 @@ export default function App() {
   }, [clear]);
 
   // Context asks to reopen a dev conversation; Home takes the request once it has the host's status.
-  const [devResume, setDevResume] = useState<DevSession | null>(null);
+  const [devResume, setDevResume] = useState<DevResumeRequest | null>(null);
   // A resumed chat's provider, asked for while a signed-in user's connections load.
   const pendingResume = useRef<ProviderId | null>(null);
   const resumeChat = (s: SavedSession) => {
@@ -267,6 +268,8 @@ export default function App() {
   const [transitioning, setTransitioning] = useState(false);
   const [incoming, setIncoming] = useState<ProviderId | null>(null);
   const [showProgress, setShowProgress] = useState(false);
+  // The overlay held at a dev-resume click fades in over the page; the others cut in.
+  const [fadeIn, setFadeIn] = useState(false);
 
   // Switch confirm state
   const [pendingSwitch, setPendingSwitch] = useState<ProviderId | null>(null);
@@ -300,6 +303,9 @@ export default function App() {
   const safetyTimerRef = useRef<number | null>(null);
   const workspaceShownRef = useRef<(() => void) | null>(null);
   const shownForToken = useRef<number>(0);
+  // The overlay begun at a dev-resume click, until Home adopts it (the first
+  // `runTransition` with its token) or releases it.
+  const holdRef = useRef<{ token: number; start: number } | null>(null);
 
   const clearTransitionTimers = useCallback(() => {
     transitionTimers.current.forEach(window.clearTimeout);
@@ -323,6 +329,11 @@ export default function App() {
       workspaceShownRef.current();
       workspaceShownRef.current = null;
     }
+  }, []);
+  // A workspace that closes is no longer shown: a session opened next, in the
+  // same transition, is the one to wait for.
+  const handleWorkspaceHidden = useCallback(() => {
+    shownForToken.current = 0;
   }, []);
 
   /**
@@ -359,39 +370,36 @@ export default function App() {
     [active, reduceMotion, devProvider, clearSwitchTimers, addSwitchTimer],
   );
 
-  /**
-   * Holds the transition overlay with `provider`'s badge while `task` runs.
-   * Resolves the task's boolean result.
-   */
-  const runTransition = useCallback(
-    async (provider: ProviderId, task: () => Promise<boolean>): Promise<boolean> => {
-      if (reduceMotion) {
-        return await task();
-      }
+  /** A wait that `clearTransitionTimers` ends early, so nothing is left hanging on it. */
+  const waitTransition = useCallback((ms: number): Promise<void> => {
+    return new Promise((resolve) => {
+      let resFn: (() => void) | null = null;
+      const id = window.setTimeout(() => {
+        transitionTimers.current = transitionTimers.current.filter((t) => t !== id);
+        if (resFn) {
+          transitionWaits.current = transitionWaits.current.filter((w) => w !== resFn);
+        }
+        resolve();
+      }, ms);
+      resFn = () => {
+        window.clearTimeout(id);
+        resolve();
+      };
+      transitionTimers.current.push(id);
+      transitionWaits.current.push(resFn);
+    });
+  }, []);
+
+  /** Puts up the overlay with `provider`'s badge and returns its token; it ends with `endHold`. */
+  const startHold = useCallback(
+    (provider: ProviderId, fade: boolean): number => {
       const token = ++transitionToken.current;
       clearTransitionTimers();
+      holdRef.current = null;
       setIncoming(provider);
       setTransitioning(true);
       setShowProgress(false);
-
-      const waitTransition = (ms: number, tok: number): Promise<void> => {
-        return new Promise((resolve) => {
-          let resFn: (() => void) | null = null;
-          const id = window.setTimeout(() => {
-            transitionTimers.current = transitionTimers.current.filter((t) => t !== id);
-            if (resFn) {
-              transitionWaits.current = transitionWaits.current.filter((w) => w !== resFn);
-            }
-            resolve();
-          }, ms);
-          resFn = () => {
-            window.clearTimeout(id);
-            resolve();
-          };
-          transitionTimers.current.push(id);
-          transitionWaits.current.push(resFn);
-        });
-      };
+      setFadeIn(fade);
 
       const progId = window.setTimeout(() => {
         if (transitionToken.current === token) setShowProgress(true);
@@ -406,8 +414,46 @@ export default function App() {
           setIncoming(null);
         }
       }, 130_000);
+      return token;
+    },
+    [clearTransitionTimers],
+  );
 
-      const start = Date.now();
+  /** Fades the overlay of hold `token` out, unless another has taken over. */
+  const endHold = useCallback(
+    async (token: number): Promise<void> => {
+      if (transitionToken.current !== token) return;
+      if (safetyTimerRef.current) {
+        window.clearTimeout(safetyTimerRef.current);
+        safetyTimerRef.current = null;
+      }
+      setTransitioning(false);
+      setShowProgress(false);
+      await waitTransition(300);
+      if (transitionToken.current === token) {
+        setIncoming(null);
+      }
+    },
+    [waitTransition],
+  );
+
+  /**
+   * Holds the transition overlay with `provider`'s badge while `task` runs.
+   * Resolves the task's boolean result. With the `token` of the hold begun at a
+   * dev-resume click, it carries on that hold: no second fade-in, and the
+   * minimum hold and the safety cap count from the click.
+   */
+  const runTransition = useCallback(
+    async (provider: ProviderId, task: () => Promise<boolean>, opts?: { token?: number }): Promise<boolean> => {
+      if (reduceMotion) {
+        return await task();
+      }
+      const held = holdRef.current;
+      const adopted = held && held.token === opts?.token && held.token === transitionToken.current ? held : null;
+      holdRef.current = null;
+      const token = adopted ? adopted.token : startHold(provider, false);
+      const start = adopted ? adopted.start : Date.now();
+
       let ok = false;
       try {
         ok = await task();
@@ -420,7 +466,7 @@ export default function App() {
       const elapsed = Date.now() - start;
       const remaining = Math.max(0, 300 + MIN_HOLD - elapsed);
       if (remaining > 0) {
-        await waitTransition(remaining, token);
+        await waitTransition(remaining);
       }
 
       if (transitionToken.current !== token) return false;
@@ -432,29 +478,67 @@ export default function App() {
             new Promise<void>((resolve) => {
               workspaceShownRef.current = resolve;
             }),
-            waitTransition(2000, token),
+            waitTransition(2000),
           ]);
         }
       }
 
-      if (safetyTimerRef.current) {
-        window.clearTimeout(safetyTimerRef.current);
-        safetyTimerRef.current = null;
-      }
-
       if (transitionToken.current !== token) return false;
 
-      setTransitioning(false);
-      setShowProgress(false);
-      await waitTransition(300, token);
-      if (transitionToken.current === token) {
-        setIncoming(null);
-      }
-
+      await endHold(token);
       return ok;
     },
-    [reduceMotion, clearTransitionTimers],
+    [reduceMotion, startHold, endHold, waitTransition],
   );
+
+  /**
+   * Starts the dev-resume overlay at the click: the page fades into the
+   * conversation's provider badge, and only then does Home take the page over,
+   * so the swap is never seen. Home carries the hold on with `runTransition`.
+   */
+  const resumeDev = useCallback(
+    (rec: DevSession, opts: { closeFirst: boolean }) => {
+      const hand = (token: number) => {
+        setDevResume({ rec, closeFirst: opts.closeFirst, token });
+        setPage("home");
+      };
+      if (reduceMotion) {
+        hand(0);
+        return;
+      }
+      const token = startHold(providerOfCli(rec.cli, rec.auth.model) ?? theme, true);
+      holdRef.current = { token, start: Date.now() };
+      void waitTransition(300).then(() => {
+        if (transitionToken.current === token && holdRef.current?.token === token) hand(token);
+      });
+    },
+    [reduceMotion, startHold, waitTransition, theme],
+  );
+
+  /** Fades out a hold nobody has adopted yet, and drops its request. Resolves once it is gone. */
+  const releaseHold = useCallback(
+    async (token: number): Promise<void> => {
+      if (holdRef.current?.token !== token) return;
+      holdRef.current = null;
+      setDevResume((r) => (r?.token === token ? null : r));
+      await endHold(token);
+    },
+    [endHold],
+  );
+
+  // Leaving for another page before Home has taken the hold ends it: while it
+  // still waits for the page swap, and once the request is handed to a Home
+  // that goes away before it has the host's status.
+  const navigate = useCallback(
+    (next: Page) => {
+      if (holdRef.current) void releaseHold(holdRef.current.token);
+      setPage(next);
+    },
+    [releaseHold],
+  );
+  useEffect(() => {
+    if (page !== "home" && devResume && holdRef.current?.token === devResume.token) void releaseHold(devResume.token);
+  }, [page, devResume, releaseHold]);
 
   // A chat resumed before the connections loaded switches once they have, if
   // its provider is connected by then. Done after the load has picked `active`,
@@ -545,7 +629,7 @@ export default function App() {
     >
       <Sidebar
         page={page}
-        onNavigate={setPage}
+        onNavigate={navigate}
         dark={dark || darkDisabled}
         onToggleDark={() => setDark((d) => !d)}
         darkDisabled={darkDisabled}
@@ -601,7 +685,9 @@ export default function App() {
               onDevResumeHandled={() => setDevResume(null)}
               onDevProvider={setDevProvider}
               onTransition={runTransition}
+              onReleaseHold={releaseHold}
               onWorkspaceShown={handleWorkspaceShown}
+              onWorkspaceHidden={handleWorkspaceHidden}
               auth={auth}
               keysReady={keysReady}
               onSignIn={requireSignIn}
@@ -615,10 +701,7 @@ export default function App() {
               summarizer={summarizer}
               keysReady={auth.status === "loading" ? false : !signedIn || keysReady}
               onResumeChat={resumeChat}
-              onResumeDev={(s) => {
-                setDevResume(s);
-                setPage("home");
-              }}
+              onResumeDev={resumeDev}
               onChatDeleted={(id) => {
                 if (id === currentSessionId()) newChat();
               }}
@@ -645,7 +728,10 @@ export default function App() {
         {transitioning && incoming && (
           <div
             className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4"
-            style={{ background: resolveVars(incoming, dark || !PROVIDERS[incoming].supportsLight).bg }}
+            style={{
+              background: resolveVars(incoming, dark || !PROVIDERS[incoming].supportsLight).bg,
+              animation: fadeIn ? "modal-backdrop-in 300ms ease" : undefined,
+            }}
           >
             <div style={{ animation: "fade-in 200ms ease" }}>
               <ProviderBadge id={incoming} size={72} />

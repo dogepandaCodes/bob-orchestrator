@@ -108,6 +108,7 @@ function codexReader(repo, chat, auth) {
   };
   return {
     conversation: () => thread?.id ?? null,
+    rolloutPath: () => thread?.rolloutPath ?? null,
     // Looks for the thread now, whatever the last look found; for the last try before the session closes.
     find: look,
     async read() {

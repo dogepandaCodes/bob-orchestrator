@@ -79,18 +79,17 @@ Resuming a chat from that page puts its turns on the thread and makes its id the
 
 ## Resuming a dev conversation
 
-The Context page can ask the chat page to reopen a dev conversation. Once the host's status is
-known: when the open dev session is that conversation, the workspace shows it; when another session
-is open, a dialog asks "Close the current dev session?", saying its orchestrator and agents will be
-stopped and its transcript kept. Otherwise, if the conversation's repo differs from Bob's, the page
-switches Bob to it; when the switch fails, its error stays on screen and the conversation is not
-opened. The conversation reopens directly under the transition overlay using stored credentials, or
-opens the launcher if sign-in is needed. Signed out, sign-in comes first; see [dev mode, workspace](../dev-mode/workspace.md).
+Resume on a dev row of the Context page starts the transition overlay at the click: the page fades
+into the conversation's provider badge, and the chat page replaces it once covered. If another dev
+session is open, Context first asks "Close the current dev session?", saying its orchestrator and
+agents will be stopped and its transcript kept. Cancel, a click outside it, or Escape stays on
+Context and changes nothing; `Close and resume` closes it inside the overlay, with no second ask.
 
-Cancel, a click outside the dialog, or Escape closes it and leaves the open session as it is.
-`Close and resume` fades out the confirm dialog and old workspace under the transition overlay while
-the session closes and the conversation reopens. If the close fails, its error shows on the workspace
-toolbar and the conversation is not reopened.
+The chat page carries on that overlay once the host's status is known. If the open session is that
+conversation, the overlay fades out onto the workspace; if another is open (Context's view was
+stale), it fades out and the dialog asks here. Otherwise the page switches Bob to the repo if it
+differs, and a failed switch stops there with its error shown. If the close fails, the overlay
+fades out onto the workspace with the error. See [dev mode, workspace](../dev-mode/workspace.md).
 
 ## See Also
 

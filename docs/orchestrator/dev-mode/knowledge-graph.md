@@ -65,7 +65,10 @@ beside it, with no row fill and no number, both in the tree and in the filter re
 hangs in the left margin, so titles stay aligned with their siblings. Folders holding updates
 open by themselves. A banner counts the updates with Approve all, which asks once to confirm.
 Once Approve all succeeds, the pane collapses back to the category folders. The pane reloads
-every 15 seconds, so updates from the orchestrator appear on their own.
+every 15 seconds, so updates from the orchestrator appear on their own. While dev mode is open,
+the page also re-reads the Changes list every 4 seconds, drawer or not, except while hidden.
+Within a few seconds of an apply, whether the user's Apply or the orchestrator's, the list shows
+one more applied change, and the pane reloads and the open page is read again.
 
 In the reader, every block, list item or table row holding a line a pending update added is
 highlighted. A panel beside the page shows the update under the pointer, or the first one: its

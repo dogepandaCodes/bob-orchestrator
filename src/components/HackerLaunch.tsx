@@ -5,7 +5,7 @@ import { cachedKeys, maskKey } from "../lib/keys";
 import { modelLabel } from "../../mcp/term/modelInfo.mjs";
 import { loadAgentKeys, saveAgentKeys, type AgentKeyId } from "../lib/agentKeys";
 import type { DevSession, HackerActResult, HackerAuth, HackerCliId, useHacker } from "../lib/bob";
-import { useModalPresence } from "../lib/usePresence";
+import { useModalPresence } from "../lib/useModalPresence";
 import { resolveStartChoice } from "../lib/resumeAuth";
 
 type Hacker = ReturnType<typeof useHacker>;

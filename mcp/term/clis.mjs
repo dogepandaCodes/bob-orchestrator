@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -68,13 +70,19 @@ function errorText(body, status) {
  * Sonnet, Haiku. Another Claude-named model (ICA's claude-advantage-assist)
  * makes it warn that it doesn't know the model and guess its context window.
  * Codex speaks OpenAI's Responses API, so GPT and o-series models; OpenCode
- * any chat model.
+ * speaks chat completions and takes the big chat families: Claude (the same
+ * tiers), GPT and o-series without the codex models (those need the Responses
+ * API), and Gemini.
  */
-const NOT_CHAT = /embed|whisper|tts|dall-?e|image|audio|realtime|transcri|moderation|rerank/i;
+const NOT_CHAT = /embed|whisper|tts|speech|dall-?e|image|audio|realtime|transcri|moderation|rerank/i;
+/** ICA's own assistant/meta models (gpt-advantage-assist, claude-advantage-assist): offered to no CLI. */
+const ICA_ASSIST = /advantage|assist/i;
+const isClaude = (m) => /claude/i.test(m) && /opus|sonnet|haiku/i.test(m);
+const isOpenAi = (m) => /gpt|(^|[/._-])o\d/i.test(m);
 const FAMILY = {
-  claude: { name: "Claude", fits: (m) => /claude/i.test(m) && /opus|sonnet|haiku/i.test(m) },
-  codex: { name: "GPT", fits: (m) => /gpt|codex|(^|[/._-])o\d/i.test(m) },
-  opencode: { name: "chat", fits: () => true },
+  claude: { name: "Claude", fits: isClaude },
+  codex: { name: "GPT", fits: (m) => isOpenAi(m) || /codex/i.test(m) },
+  opencode: { name: "Claude, GPT or Gemini", fits: (m) => isClaude(m) || (isOpenAi(m) && !/codex/i.test(m)) || /gemini/i.test(m) },
 };
 
 /** Opus, Sonnet, Haiku, then the rest; newest first within each: claude-opus-4-5 before claude-opus-4-1. */
@@ -84,6 +92,10 @@ const tier = (m) => {
   return i < 0 ? TIER.length : i;
 };
 const newestFirst = (a, b) => tier(a) - tier(b) || b.localeCompare(a, "en", { numeric: true });
+
+/** The listed ids a CLI's family takes, newest first (what a scan probes). */
+export const familyModels = (cli, listed) =>
+  listed.filter((m) => FAMILY[cli].fits(m) && !NOT_CHAT.test(m) && !ICA_ASSIST.test(m)).sort(newestFirst);
 
 /**
  * One tiny request in the CLI's own API (a one-token answer). A model can be
@@ -117,58 +129,161 @@ async function probe(cli, root, key, model) {
   }
 }
 
-async function eachLimited(items, limit, fn) {
-  const out = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
-}
-
-/**
- * The models this key can use with this CLI: the gateway's list, cut to the
- * CLI's family, each then tried once.
- * → { models: newest first, refused: [{ model, reason }], otherFamily: count }
- */
-export async function usableModels(cli, gateway, key) {
-  const family = FAMILY[cli];
-  if (!family) throw new Error(`${CLIS[cli]?.name ?? cli} doesn't sign in with an ICA key.`);
-  const root = gatewayRoot(gateway);
-  const listed = [...new Set(await gatewayModels(gateway, key))];
-  const candidates = listed.filter((m) => family.fits(m) && !NOT_CHAT.test(m)).sort(newestFirst);
-  if (!candidates.length) {
-    throw new Error(`ICA accepted the key, but lists no ${family.name} models for it, so ${CLIS[cli].name} has nothing to run on.`);
-  }
-  const reasons = await eachLimited(candidates, 6, (m) => probe(cli, root, key, m));
-  const models = candidates.filter((_, i) => !reasons[i]);
-  const refused = candidates.flatMap((model, i) => (reasons[i] ? [{ model, reason: reasons[i] }] : []));
-  if (!models.length) {
-    throw new Error(
-      `ICA lists ${candidates.length} ${family.name} model${candidates.length === 1 ? "" : "s"} for this key, but none answered ${CLIS[cli].name}'s kind of request. ` +
-        `${refused[0].model}: ${refused[0].reason}`,
-    );
-  }
-  return { models, refused, otherFamily: listed.length - candidates.length };
-}
+/** The default model per CLI, as patterns in priority order; with no hit, the first (newest) usable model. */
+const DEFAULT_PRIORITY = {
+  claude: [/opus/i, /sonnet/i],
+  codex: [/gpt-5.*codex/i, /gpt-5/i, /gpt-4\.1/i],
+  opencode: [/claude.*sonnet/i, /gemini.*pro/i, /gpt-5/i],
+};
 
 /** A sensible default model per CLI, from the usable ones (newest first). */
 export function defaultModel(cli, models) {
-  const pick = (...patterns) => {
-    for (const p of patterns) {
-      const hit = models.find((m) => p.test(m));
-      if (hit) return hit;
-    }
-    return null;
-  };
-  if (cli === "claude") return pick(/opus/i, /sonnet/i) ?? models[0] ?? null;
-  if (cli === "codex") return pick(/gpt-5.*codex/i, /gpt-5/i, /gpt-4\.1/i) ?? models[0] ?? null;
-  return pick(/claude.*sonnet/i, /gemini.*pro/i, /gpt-5/i) ?? models[0] ?? null;
+  for (const p of DEFAULT_PRIORITY[cli] ?? DEFAULT_PRIORITY.opencode) {
+    const hit = models.find((m) => p.test(m));
+    if (hit) return hit;
+  }
+  return models[0] ?? null;
 }
+
+const bare = (id) => id.slice(id.lastIndexOf("/") + 1);
+
+/**
+ * `models` (newest first) in the order a start would take them: each asked-for
+ * model (`wants`) by exact id, then by an id that differs only by a vendor
+ * prefix (the part before the last `/`); then the default model's patterns in
+ * order; then the rest. The first usable one in this order is the start's model.
+ */
+export function modelPriority(cli, models, wants = []) {
+  const order = [];
+  for (const want of wants.filter(Boolean).map(String)) {
+    order.push(...models.filter((m) => m === want), ...models.filter((m) => bare(m) === bare(want)));
+  }
+  for (const p of DEFAULT_PRIORITY[cli] ?? DEFAULT_PRIORITY.opencode) order.push(...models.filter((m) => p.test(m)));
+  return [...new Set([...order, ...models])];
+}
+
+/** The model a start takes from the usable `models`: the first in modelPriority's order. */
+export const pickModel = (cli, models, wants = []) => modelPriority(cli, models, wants)[0] ?? null;
+
+const SCAN_LIMIT = 6;
+const SCAN_TTL_MS = 30 * 60_000;
+const scanned = new Map(); // hash of CLI, gateway and key → { at, result }: complete, successful scans only
+const scanning = new Map(); // the same hash → the scan under way
+
+const copyResult = (r) => ({ models: [...r.models], refused: r.refused.map((x) => ({ ...x })), otherFamily: r.otherFamily });
+
+/**
+ * One scan of the models this key can use with this CLI: the gateway's list,
+ * cut to the CLI's family, each then tried once, at most SCAN_LIMIT at a time.
+ * Models not yet started are taken in modelPriority's order for the latest
+ * asker, so what a start needs is tried first.
+ */
+function runScan(cli, gateway, key) {
+  const waiters = new Set();
+  let wants = [];
+  let st = null; // once the list is in: { candidates: newest first, reasons: Map(model → null | reason), otherFamily }
+
+  const snapshot = () => ({
+    models: st.candidates.filter((m) => st.reasons.get(m) === null),
+    refused: st.candidates.flatMap((model) => (st.reasons.get(model) ? [{ model, reason: st.reasons.get(model) }] : [])),
+    otherFamily: st.otherFamily,
+  });
+  // The start's model is settled once the first model in priority that isn't refused has answered.
+  const viable = (asked) => {
+    for (const m of modelPriority(cli, st.candidates, asked)) {
+      if (!st.reasons.has(m)) return false;
+      if (st.reasons.get(m) === null) return true;
+    }
+    return false;
+  };
+
+  const done = (async () => {
+    const family = FAMILY[cli];
+    if (!family) throw new Error(`${CLIS[cli]?.name ?? cli} doesn't sign in with an ICA key.`);
+    const root = gatewayRoot(gateway);
+    const listed = [...new Set(await gatewayModels(gateway, key))];
+    const candidates = familyModels(cli, listed);
+    if (!candidates.length) {
+      throw new Error(`ICA accepted the key, but lists no ${family.name} models for it, so ${CLIS[cli].name} has nothing to run on.`);
+    }
+    st = { candidates, reasons: new Map(), otherFamily: listed.length - candidates.length };
+    const started = new Set();
+    const worker = async () => {
+      for (;;) {
+        const next = modelPriority(cli, candidates, wants).find((m) => !started.has(m));
+        if (next === undefined) return;
+        started.add(next);
+        st.reasons.set(next, (await probe(cli, root, key, next)) || null);
+        for (const check of [...waiters]) check();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(SCAN_LIMIT, candidates.length) }, worker));
+    const result = snapshot();
+    if (!result.models.length) {
+      throw new Error(
+        `ICA lists ${candidates.length} ${family.name} model${candidates.length === 1 ? "" : "s"} for this key, but none answered ${CLIS[cli].name}'s kind of request. ` +
+          `${result.refused[0].model}: ${result.refused[0].reason}`,
+      );
+    }
+    return result;
+  })();
+  done.catch(() => {}); // whoever waits on it hears of a failure; the scan itself needs no listener
+
+  /** Settles with what has answered so far once a start's model is known: `wants`, else the default, in modelPriority's order. */
+  const ready = (asked = []) => {
+    wants = asked;
+    return new Promise((resolve, reject) => {
+      const check = () => {
+        if (!st || !viable(asked)) return;
+        waiters.delete(check);
+        resolve({ ...snapshot(), complete: st.reasons.size === st.candidates.length });
+      };
+      waiters.add(check);
+      check();
+      done.then(check, (e) => {
+        waiters.delete(check);
+        reject(e);
+      });
+    });
+  };
+  return { ready, done };
+}
+
+/**
+ * The models this key can use with this CLI, found by one scan shared by
+ * everyone asking for the same CLI, gateway and key (keyed by a hash, so the
+ * key stays in memory only).
+ *   ready(wants): the first usable model in priority — `wants`, then the
+ *     default — as soon as it has answered, with the models usable and refused
+ *     so far and `complete` (whether the scan has finished) →
+ *     { models, refused, otherFamily, complete }
+ *   done: the whole scan → { models: newest first, refused: [{ model, reason }], otherFamily: count }
+ * Only a complete, successful scan is remembered, for 30 minutes. Every answer is a copy.
+ */
+export function scanModels(cli, gateway, key) {
+  const id = createHash("sha256").update(`${cli}\n${gateway}\n${key}`).digest("hex");
+  const hit = scanned.get(id);
+  if (hit && Date.now() - hit.at < SCAN_TTL_MS) {
+    return { ready: async () => ({ ...copyResult(hit.result), complete: true }), done: Promise.resolve(copyResult(hit.result)) };
+  }
+  let scan = scanning.get(id);
+  if (!scan) {
+    const own = (scan = runScan(cli, gateway, key));
+    scanning.set(id, own);
+    own.done
+      .then((result) => scanned.set(id, { at: Date.now(), result }))
+      .catch(() => {})
+      .finally(() => {
+        if (scanning.get(id) === own) scanning.delete(id);
+      });
+  }
+  const done = scan.done.then(copyResult);
+  done.catch(() => {});
+  return { ready: scan.ready, done };
+}
+
+/** Every model this key can use with this CLI, once all have been tried (see scanModels). */
+export const usableModels = (cli, gateway, key) => scanModels(cli, gateway, key).done;
 
 /**
  * Reasoning-effort levels. Claude Code takes `--effort`, Codex the config key
@@ -304,17 +419,87 @@ const OWN_TOOLS = {
   opencode: ["bash", "edit", "write", "patch", "multiedit", "read", "grep", "glob", "list", "lsp", "task", "webfetch", "websearch", "codesearch"],
 };
 
+const opencodeFlagsCache = new Map();
+const opencodeDetecting = new Map();
+
+export function clearOpencodeCache() {
+  opencodeFlagsCache.clear();
+  opencodeDetecting.clear();
+}
+
+/** Pure parser for OpenCode help flags with boundary checks. */
+export function opencodeFlags(helpText) {
+  const text = typeof helpText === "string" ? helpText : "";
+  return {
+    model: /(?:^|[\s,|\[(])--model(?![\w-])/m.test(text),
+    standalone: /(?:^|[\s,|\[(])--standalone(?![\w-])/m.test(text),
+  };
+}
+
+async function runOpencodeHelp(bin) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), 6_000);
+    try {
+      execFile(bin, ["--help"], { timeout: 5_000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+        clearTimeout(timer);
+        if (err?.killed || err?.signal || (err && !stdout && !stderr)) {
+          finish(null);
+          return;
+        }
+        finish(`${stdout || ""} ${stderr || ""}`);
+      });
+    } catch {
+      clearTimeout(timer);
+      finish(null);
+    }
+  });
+}
+
+/** Detects flags supported by the OpenCode binary. Caches only when help text was successfully read. */
+export async function detectOpencode(bin = "opencode", run = runOpencodeHelp) {
+  if (opencodeFlagsCache.has(bin)) return opencodeFlagsCache.get(bin);
+  if (opencodeDetecting.has(bin)) return opencodeDetecting.get(bin);
+
+  const p = (async () => {
+    try {
+      const text = await run(bin);
+      if (typeof text === "string") {
+        const flags = opencodeFlags(text);
+        opencodeFlagsCache.set(bin, flags);
+        return flags;
+      }
+      opencodeFlagsCache.delete(bin);
+      return { model: false, standalone: false };
+    } catch {
+      opencodeFlagsCache.delete(bin);
+      return { model: false, standalone: false };
+    } finally {
+      opencodeDetecting.delete(bin);
+    }
+  })();
+
+  opencodeDetecting.set(bin, p);
+  return p;
+}
+
 /**
  * How to start the CLI: { bin, args, env }. `repo` is where the team works;
  * `server` this repo's MCP server ({ command, args, env }); `dir` a folder for
  * the CLI's config files (no secrets); `chat` which conversation — { id?, resume }
- * — so a model switch carries it over.
+ * — so a model switch carries it over. For OpenCode, `flags` is { model?, standalone? }
+ * from detectOpencode; if omitted, neither flag is passed.
  *
  * Every CLI starts as the team lead: the brief in mcp/playbook.mjs is added to
  * its own system prompt, and its own file, shell and sub-agent tools are off,
  * so the team's tools are the only way it can get work done.
  */
-export function invocation({ cli, repo, auth, server, dir, chat = { resume: false } }) {
+export function invocation({ cli, repo, auth, server, dir, chat = { resume: false }, flags }) {
   const brief = leadBrief(repo, TOOL_NAME[cli]);
   mkdirSync(dir, { recursive: true });
   // Role runs have no time limit (roles.mjs), so the CLI shouldn't impose one
@@ -368,6 +553,8 @@ export function invocation({ cli, repo, auth, server, dir, chat = { resume: fals
   }
 
   if (cli === "opencode") {
+    const f = flags ?? { model: false, standalone: false };
+    const icaModel = model ? `ica/${model}` : null;
     const file = join(dir, "opencode.json");
     const lead = join(dir, "team-lead.md");
     writeFileSync(lead, brief);
@@ -386,7 +573,7 @@ export function invocation({ cli, repo, auth, server, dir, chat = { resume: fals
               models: Object.fromEntries((auth?.choices ?? (model ? [model] : [])).map((m) => [m, { name: m }])),
             },
           },
-          ...(model ? { model: `ica/${model}` } : {}),
+          ...(model ? { model: icaModel } : {}),
           mcp: {
             "orchestrator-bob": { type: "local", command: [server.command, ...server.args], environment: server.env, enabled: true, timeout: TOOL_TIMEOUT_S * 1000 },
           },
@@ -399,7 +586,15 @@ export function invocation({ cli, repo, auth, server, dir, chat = { resume: fals
         2,
       ),
     );
-    return { bin: "opencode", args: chat.resume ? ["--continue"] : [], env: { OPENCODE_CONFIG: file, ICA_AGENT_KEY: auth?.key ?? "" } };
+    // OpenCode receives its model in the config file (`model`). Newer versions
+    // connect to a background service unless `--standalone` is passed, and no
+    // longer accept `--model`; older versions accepted `--model`. Help detection
+    // determines which flags to pass.
+    const args = [];
+    if (f.standalone) args.push("--standalone");
+    if (f.model && icaModel) args.push("--model", icaModel);
+    if (chat.resume) args.push("--continue");
+    return { bin: "opencode", args, env: { OPENCODE_CONFIG: file, ICA_AGENT_KEY: auth?.key ?? "" } };
   }
 
   const file = join(dir, "claude-mcp.json");

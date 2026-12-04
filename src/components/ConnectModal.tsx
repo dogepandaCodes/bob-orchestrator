@@ -8,7 +8,7 @@ import { ProviderBadge } from "./Logos";
  * carries the provider's JSON, which is noise at the point of entry.
  */
 /** The key is fine — it just does not name a workspace yet. */
-export function isWorkspaceScopeError(e: unknown): boolean {
+function isWorkspaceScopeError(e: unknown): boolean {
   const msg = e instanceof Error ? e.message : String(e);
   return /anthropic-workspace-id|not scoped to a workspace/i.test(msg);
 }

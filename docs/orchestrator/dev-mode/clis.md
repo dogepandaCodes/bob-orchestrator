@@ -51,18 +51,19 @@ The orchestrator's pane is made at the size the page last reported for it, 100 b
 A first start in a session announces the pane to the page, then waits up to 1.5 seconds for the
 page's first size of it, and starts the CLI at that size, so its first screen is drawn at the
 page's size. With no page answering, it starts at the size the pane was made at. A restart after
-an exit, or a model switch, starts at once at the pane's current size. A start that finds its session closed or replaced while it waits does nothing.
+an exit, or a model switch that restarts the CLI, starts at once at the pane's current size. A start that finds its session closed or replaced while it waits does nothing.
 
 ## ICA sign-in
 
 | CLI | Configured with |
 |---|---|
-| Claude Code | `ANTHROPIC_BASE_URL` (gateway root), `ANTHROPIC_AUTH_TOKEN` (the key), `ANTHROPIC_MODEL`, the `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` variables |
+| Claude Code | `ANTHROPIC_BASE_URL` (gateway root), `ANTHROPIC_AUTH_TOKEN` (the key), `ANTHROPIC_MODEL`, the `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` variables; a tier maps to the newest model verified at start, else to the model itself, and to the full mapping from the next restart; a switch inside the running Claude Code keeps the start's mapping |
 | Codex | A `model_providers.ica` provider: `base_url` `<root>/v1`, `env_key` `ICA_AGENT_KEY`, `wire_api` `responses`; `model_provider` and `model` |
-| OpenCode | Provider `ica` on `@ai-sdk/openai-compatible`, `baseURL` `<root>/v1`, `apiKey` `{env:ICA_AGENT_KEY}`, every usable model listed |
+| OpenCode | Provider `ica` on `@ai-sdk/openai-compatible`, `baseURL` `<root>/v1`, `apiKey` `{env:ICA_AGENT_KEY}`, config `model: "ica/<id>"`, every model verified when it starts listed, all of them from the next restart or switch. Help detection (`<bin> --help`, 5 s timeout, cached per binary once read) adds `--standalone` when supported so it runs a private server that inherits this environment; on failure neither flag is passed and config `model` carries the model |
 
 The gateway root is the ICA server URL without a trailing `/v1`, and must be `https` on
-`ibm.com` or a subdomain. The key reaches the CLI only as an environment variable.
+`ibm.com` or a subdomain. The key reaches the CLI only as an environment variable. A start does
+not wait for every model to be verified and a running CLI is not rewritten: see [model scan](model-scan.md).
 
 ## Model and effort
 
@@ -70,7 +71,7 @@ The gateway root is the ICA server URL without a trailing `/v1`, and must be `ht
 |---|---|---|
 | Claude Code | ICA: the environment variables above. Own account: `--model <id>`, always | `--effort <level>` |
 | Codex | `-c model=<id>`, with ICA or with the own account | `-c model_reasoning_effort=<level>` |
-| OpenCode | ICA only, from its config file | none |
+| OpenCode | ICA only: `model: "ica/<id>"` in its config file; `--model ica/<id>` passed only if detected from help | none |
 
 Each value is checked against the model lists first, passed as its own argument, and quoted for
 TOML when it goes in a `-c` override. See [models](models.md) and [effort levels](effort.md).
@@ -79,11 +80,11 @@ TOML when it goes in a `-c` override. See [models](models.md) and [effort levels
 
 | CLI | First start | Model or effort switch |
 |---|---|---|
-| Claude Code | `--session-id <new uuid>` | `--resume <uuid>` if that conversation file exists |
+| Claude Code | `--session-id <new uuid>` | None while it runs: `/model` and `/effort` switch it in its session. A restart, when a command is not confirmed or it has exited, uses `--resume <uuid>` if that conversation file exists |
 | Codex | Plain start | `codex resume <id>` with the thread found in Codex's own state database: this repo, provider `ica` (`openai` with the own account), created since the CLI started |
-| OpenCode | Plain start | `--continue` once something was typed |
+| OpenCode | `--standalone` (if supported), `--model ica/<id>` (if supported) | Same flags and `--continue` once something was typed |
 
-When the CLI exits, Enter in its pane starts a new conversation, in a resumed session too. A CLI of a closed session that exits late writes nothing into a newer session's pane.
+When the CLI exits on its own, it leaves the alternate screen and Enter in its pane starts a new conversation (reprinting the intro banner). A Claude Code model switch types `/model` and `/effort` in its session and does not restart the CLI. A restart for a switch (Codex, OpenCode, a Claude Code that exited, or a Claude Code switch whose command was not confirmed) does not leave the alternate screen or reprint the banner. A CLI of a closed session that exits late writes nothing into a newer session's pane.
 
 A past conversation reopened from the history starts the same way as a model switch: Claude Code
 with `--resume <uuid>`, Codex with `codex resume <thread id>` using the id the record holds.

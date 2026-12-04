@@ -81,6 +81,7 @@ export class Pane {
     // Whether a page has reported a size for the pane yet.
     this.sized = false;
     this.starting = false;
+    this.restarting = false;
     // The provider the pane's program is started for; null: no provider's look, the page's colours.
     this.shell = null;
     this.term = new Terminal({ cols: this.cols, rows: this.rows, scrollback: 5000, allowProposedApi: true });
@@ -198,8 +199,14 @@ export class Pane {
     return Boolean(this.proc);
   }
 
-  /** `cli` is the CLI the orchestrator pane starts; Claude Code's warning colour is made Claude orange (recolour.mjs). */
-  spawn(file, args, { cwd, env, cli }) {
+  /**
+   * Starts the program. `recolour`, for Claude Code's orchestrator pane only,
+   * is `true` or `{ log }`: its output goes through the recolour layer (see
+   * recolour.mjs) on the way to the headless copy and the pages, so a
+   * snapshot matches the live stream; `log` gets the layer's diagnostics.
+   */
+  spawn(file, args, { cwd, env, recolour = false }) {
+    this.restarting = false;
     // A new program hasn't subscribed to anything yet.
     this.followsScheme = false;
     this.sendFocus = false;
@@ -213,20 +220,25 @@ export class Pane {
       env: { ...ownEnv(), ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
     });
     this.proc = proc;
-    // Only the orchestrator's Claude Code; one per start, so a sequence cut at the end of one program's output never joins the next's.
-    const recolour = this.kind === "orchestrator" && cli === "claude" ? createRecolour() : null;
+    const layer = recolour ? createRecolour({ log: recolour.log }) : null;
     proc.onData((d) => {
-      const data = recolour ? recolour.write(d) : d;
-      if (data) this.output(data);
+      // The layer holds back a sequence cut at the end of a chunk, so a chunk can come out empty.
+      const out = layer ? layer.write(d) : d;
+      if (out) this.output(out);
     });
     return (this.exited = new Promise((done) => {
       proc.onExit(({ exitCode, signal }) => {
         this.cancelNudge();
         if (this.proc === proc) this.proc = null;
-        const rest = recolour?.flush();
-        if (rest) this.output(rest);
+        // A sequence the layer held back, waiting for its end, goes out as it is.
+        const held = layer?.flush();
+        if (held) this.output(held);
         // A killed full-screen program can leave the alternate screen or a hidden cursor behind.
-        this.output("\x1b[?1049l\x1b[?25h\x1b[0m");
+        if (!this.restarting) {
+          this.output("\x1b[?1049l\x1b[?25h\x1b[0m");
+        } else {
+          this.output("\x1b[?25h\x1b[0m");
+        }
         this.onExit?.(exitCode, signal);
         done(exitCode);
       });

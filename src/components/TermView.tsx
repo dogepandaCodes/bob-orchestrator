@@ -165,6 +165,9 @@ export default function TermView({
 
     // The box the screen was last fitted to (null before the first fit): what a smaller box is held at while its redraw is awaited.
     let screenBox: { w: number; h: number } | null = null;
+    let frame = 0;
+    let fitRetries = 0;
+    const MAX_FIT_RETRIES = 5;
 
     // Fit and report the size before asking for the screen: the host's snapshot is then of the pane at this size.
     const resize = () => {
@@ -174,6 +177,16 @@ export default function TermView({
       // Ordinary shrink, opted in: not before the first fit, nor while a hold has the box (a larger box fits as usual below).
       // (`screenBox` is checked first: `held` and `shrink` are declared further down.)
       if (deferShrink && screenBox && !held && shrink(screenBox)) return;
+      const dims = f.proposeDimensions();
+      if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows) || dims.cols <= 0 || dims.rows <= 0) {
+        if (fitRetries < MAX_FIT_RETRIES) {
+          fitRetries++;
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(resize);
+        }
+        return;
+      }
+      fitRetries = 0;
       try {
         f.fit();
       } catch {
@@ -183,6 +196,15 @@ export default function TermView({
       termSocket.resize(id, t.cols, t.rows);
     };
     resize();
+
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!disposed) {
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(resize);
+        }
+      });
+    }
 
     const pin = (w: number, h: number) => Object.assign(el.style, { top: "auto", right: "auto", width: `${w}px`, height: `${h}px` });
     const unpin = () => Object.assign(el.style, { top: "", right: "", width: "", height: "" });
@@ -252,7 +274,6 @@ export default function TermView({
       if (!HOST_ANSWERS.test(d)) termSocket.input(id, d);
     });
 
-    let frame = 0;
     const ro = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(resize);

@@ -58,9 +58,8 @@ see [context summaries](context-summaries.md). With no model connected, rows kee
 tab's id, goes to the chat page, and switches to the trail's last provider if it is connected, without
 the confirm or the streaming lock; while a signed-in user's connections load, it waits for them. A
 call in flight when the chat was saved shows as stopped, and resuming leaves `updated` alone. A dev
-row reopens directly, or asks for sign-in; see [dev workspace, resume](../dev-mode/workspace.md).
-A row the host cannot reopen has Resume disabled: "OpenCode conversations can't be resumed yet",
-"Claude Code no longer has this conversation", or that the CLI has no conversation to resume.
+row asks first to close another open dev session, fades into its provider's badge, then reopens;
+the app wears that theme. A row the host can't reopen has Resume disabled, reason beside it.
 
 **Delete.** Two clicks; the first reads `Delete for good?`. A chat row deletes its record from the
 browser; when it is the tab's current chat, the chat on screen clears and the tab's id changes. A

@@ -13,8 +13,10 @@ import {
 } from "../lib/bob";
 import { chatExcerpt, type Summarizer } from "../lib/summarize";
 import { ProviderBadge, ProviderMark } from "../components/Logos";
-import { providerOfSession } from "../components/HackerWorkspace";
+import { providerOfSession } from "../lib/sessionProvider";
 import { CornerMark } from "../components/CornerMark";
+import CloseDevModal from "../components/CloseDevModal";
+import ModalPresence from "../components/ModalPresence";
 import { modelLabel } from "../../mcp/term/modelInfo.mjs";
 import { whyNotResumable } from "../lib/resumeAuth";
 
@@ -307,8 +309,8 @@ export function Context({
   keysReady: boolean;
   /** Puts the chat back on screen. */
   onResumeChat: (s: SavedSession) => void;
-  /** Hands the conversation to the chat page, which reopens it through the launcher. */
-  onResumeDev: (s: DevSession) => void;
+  /** Reopens the conversation in dev mode, turning the open session off first when `closeFirst`. */
+  onResumeDev: (s: DevSession, opts: { closeFirst: boolean }) => void;
   /** A chat's record was deleted; the tab's current chat may be it. */
   onChatDeleted: (id: string) => void;
 }) {
@@ -321,6 +323,15 @@ export function Context({
   // The record of the dev session running now, which must not be deleted from under it.
   const hacker = useHacker();
   const liveRecord = hacker.status?.session.open ? hacker.status.session.record : null;
+  // The conversation waiting for the user to agree to turn the open dev session off first.
+  const [pendingDev, setPendingDev] = useState<DevSession | null>(null);
+  // Read by the dialog's buttons, which keep working for the moment it fades out.
+  const pendingDevRef = useRef(pendingDev);
+  pendingDevRef.current = pendingDev;
+  const resumeDev = (s: DevSession) => {
+    if (hacker.status?.session.open && liveRecord !== s.id) setPendingDev(s);
+    else onResumeDev(s, { closeFirst: false });
+  };
 
   useEffect(() => {
     let gone = false;
@@ -504,7 +515,7 @@ export function Context({
               privateNote={privateIds.includes(r.id)}
               canSummarize={canSummarize}
               dark={dark}
-              onResume={(row) => (row.kind === "chat" ? onResumeChat(row.record) : onResumeDev(row.record))}
+              onResume={(row) => (row.kind === "chat" ? onResumeChat(row.record) : resumeDev(row.record))}
               onDelete={remove}
               onSummarize={summarizeAgain}
             />
@@ -517,6 +528,17 @@ export function Context({
           )}
         </div>
       </div>
+      <ModalPresence open={Boolean(pendingDev)}>
+        <CloseDevModal
+          closing={false}
+          onCancel={() => setPendingDev(null)}
+          onConfirm={() => {
+            const rec = pendingDevRef.current;
+            setPendingDev(null);
+            if (rec) onResumeDev(rec, { closeFirst: true });
+          }}
+        />
+      </ModalPresence>
     </div>
   );
 }

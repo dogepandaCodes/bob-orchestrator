@@ -13,13 +13,13 @@ page reload. It listens only on the Unix socket `~/.orchestrator/term.sock` (mod
 | `GET /health` | none | `{ ok, version, pid, session }` |
 | `GET /session` | none | The session info below, or `{ open: false }` |
 | `POST /session/open` | `{ repo, cli, auth, appearance?, resume? }` | Opens the session, answering once the CLI is started, or reopens a past conversation (`resume`, see [session history](session-history.md)); see [CLIs](clis.md) and [models](models.md) |
-| `POST /session/model` | `{ model?, effort? }` | Restarts the CLI on another model or effort; see [models](models.md) |
+| `POST /session/model` | `{ model?, effort? }` | Claude Code switches model or effort in its running session; Codex and OpenCode restart on it; see [models](models.md) |
 | `POST /session/close` | none | Ends every pane (`SIGTERM`, then `SIGKILL` after 1.5 s); a second close waits for the first |
 | `POST /team/run` | `{ role, prompt, workspace, resume, readOutside }` | One role run in a pane; answers when Bob does, or streams (below) |
 | `POST /shutdown` | none | Closes the session and exits |
 | `WS /ws` | Frames | The page's connection, through the bridge |
 
-Errors come back as `400` with `{ error }`; an open while a close is still under way is refused with "Dev mode is still turning off. Try again in a moment.", so two sessions' CLIs never run together. `/team/run` has no time limit; closing the request cancels it.
+Errors come back as `400` with `{ error }`; an open while a close is still under way is refused with "Dev mode is still turning off. Try again in a moment.", so two sessions' CLIs never run together, and an open while another is still starting with "Dev mode is already starting. Try again in a moment." `/team/run` has no time limit; closing the request cancels it.
 
 With `accept: application/x-ndjson`, `/team/run` streams JSON lines: a `{ status }` line as the
 run moves on (queued, starting Bob, giving it the task, Bob working) and every 30 seconds, then
@@ -52,7 +52,7 @@ page draws it ([workspace, colours](workspace.md)), in the current `dark`; with 
 | `CSI ? 2031 $ p` | Whether it subscribed to scheme reports |
 | `CSI ? 2031 h` / `l` | Subscribes or unsubscribes; a change then sends that same report |
 
-The host answers because a program asks once at start and may not wait for a page: Bob waits 100 ms, and may start with no page connected. When colours change, the orchestrator pane nudges a live CLI that uses focus reports (mode 1004) but did not subscribe to 2031 with a debounced focus cycle (`\x1b[O\x1b[I` when focused, `\x1b[I\x1b[O` when not), leaving it in its focus state so it re-queries `OSC 10`/`11` and redraws. For Claude Code the host maps its warning colour and its shimmer, including the shades in between, onto Claude orange and Claude's shimmer. The warning colour draws "auto mode on" (and so also its other warning text); the shimmer fades the spinner message toward it. The foreground colour of its dark theme (`38;2;255;193;7`) becomes `#d97757`, its light theme's (`38;2;150;108;30`) `#c96442`; the shimmer ends (`38;2;255;223;57` dark, `38;2;200;158;80` light) become Claude's own shimmer (`38;2;235;159;127`, `38;2;245;149;117`); a shade within a small tolerance of the line between the two lands at the same point between the oranges. This works alone or inside a combined `SGR`, and backgrounds are left alone. This holds for the orchestrator pane only, and applies before the output reaches the pane's screen copy and the page, so a snapshot matches. A sequence cut at the end of a chunk is held until the next one, and released when the program exits.
+The host answers because a program asks once at start and may not wait for a page: Bob waits 100 ms, and may start with no page connected. When colours change, the orchestrator pane nudges a live CLI that uses focus reports (mode 1004) but did not subscribe to 2031 with a debounced focus cycle (`\x1b[O\x1b[I` when focused, `\x1b[I\x1b[O` when not), leaving it in its focus state so it re-queries `OSC 10`/`11` and redraws. Claude Code's pane alone is started with `recolour`: its output passes through a recolour layer before the headless copy and the pages see it, so snapshots match the live stream. The layer rewrites only truecolor foregrounds, in plain, colon and combined `SGR` forms. Claude Code's warning and shimmer colours (dark, light and daltonized) and the shades between them and its own orange become Claude orange and its shimmer; a fade from a warning colour toward the pane's background or foreground, or white, becomes the same fade from the orange. Its other yellows and oranges (rainbow, fast mode, chrome) and most common syntax-highlight yellows stay as drawn, as do backgrounds, basic `SGR` 33 and 93, and 256-colour yellows. A sequence cut at a chunk's end is held for the next chunk and released when the CLI exits. Into the host log go, once per colour and at most 60 per start, foregrounds left alone that lie near a warning colour or are warm and saturated, and once per start a basic or 256-colour yellow foreground; never any text.
 
 ## Session
 
@@ -61,13 +61,13 @@ The host answers because a program asks once at start and may not wait for a pag
 | `repo`, `cli`, `cliName`, `opened` | Where, which CLI, its display name, when |
 | `record` | The id of the conversation's history record, or `null`; its file is written at the first Enter typed into the CLI, see [session history](session-history.md) |
 | `auth` | `kind` (`ica` or `login`), `model` and `effort` (`null` only for a model with no levels), and for ICA the `gateway`; never the key |
-| `models`, `labels`, `efforts`, `refused`, `switching` | Models to pick, each one's name, each model's levels, ICA's refused; see [models](models.md) |
+| `models`, `labels`, `efforts`, `refused`, `switching` | Models to pick, each one's name, each model's levels, ICA's refused; with a key the first frames hold only what the scan has answered, and one frame carries the full lists when it ends; see [models](models.md), [model scan](model-scan.md) |
 | `context` | `{ used, window, model }` for the orchestrator's conversation, or `null`; read every 2 s while a page is connected, see [context meter](context-meter.md) |
 | `panes` | `id`, `title`, `kind`, `role`, `slot`, `alive`, `starting`, `cols`, `rows`, `busy` (a run holds the tab, from its claim to its end, as the model switch counts it; not set by what is typed to Bob directly) |
 
 Panes are `orchestrator` and `<role>-<n>` for `explorer`, `verifier`, `implementer` and
 `reviewer`. Each role starts with one tab and grows to at most 3 explorers, 2 verifiers, 2
-implementers and 2 reviewers. The orchestrator's CLI starts on its first `size` frame, or after 1.5 seconds without one; while it waits, `starting` is `true` and typing into it is ignored. See [CLIs](clis.md) for the size it starts at.
+implementers and 2 reviewers. The orchestrator's CLI starts on its first `size` frame, or after 1.5 seconds without one; while it waits, `starting` is `true` and typing into it is ignored. On an exit, Enter starts afresh; a model switch that restarts the CLI marks the pane as restarting, keeps the pane's screen until the new CLI draws, and does not repeat the intro banner. A Claude Code switch in its session types `/model` and `/effort` into the pane from the host, which the page's typing record does not see, and leaves the pane as it is. A `/model` or `/effort` the user types into Claude Code's or Codex's pane is read from the transcript or `config.toml` and rollout file, which the host polls every 100 ms, and changes `auth` without a restart; the new `session` frame is sent at once, not batched; see [models](models.md). See [CLIs](clis.md) for the size it starts at.
 
 ## Role runs
 

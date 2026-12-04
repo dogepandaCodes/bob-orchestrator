@@ -103,11 +103,30 @@ export function removeSession(id) {
 
 /* ------------------------------------------------------------ CLI transcripts */
 
+/** The folder Claude Code keeps its conversations in, one subfolder per working folder. */
+export function claudeProjectsDir(env = process.env, home = homedir()) {
+  return join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects");
+}
+
+// The id comes from a record on disk and becomes part of a path.
+const TRANSCRIPT_ID = /^[\w-]{1,100}$/;
+
+/**
+ * Where Claude Code puts the conversation `id` when it runs in `cwd`: the
+ * working folder's name, every character that isn't a letter or a digit
+ * replaced by "-", as a subfolder of `projects`. A guess, for one existence
+ * check: long or symlinked folders may be named otherwise (see
+ * claudeTranscript). Null when `id` or `cwd` can't make a path.
+ */
+export function claudeExpectedTranscript(id, cwd, projects = claudeProjectsDir()) {
+  if (typeof id !== "string" || !TRANSCRIPT_ID.test(id) || typeof cwd !== "string" || !cwd) return null;
+  return join(projects, cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${id}.jsonl`);
+}
+
 /** The file Claude Code saved the conversation `id` in, or null. */
 export function claudeTranscript(id) {
-  // The id comes from a record on disk and becomes part of a path.
-  if (typeof id !== "string" || !/^[\w-]{1,100}$/.test(id)) return null;
-  const projects = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+  if (typeof id !== "string" || !TRANSCRIPT_ID.test(id)) return null;
+  const projects = claudeProjectsDir();
   try {
     for (const dir of readdirSync(projects)) {
       const file = join(projects, dir, `${id}.jsonl`);

@@ -25,8 +25,12 @@ The credentials stores are `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker
 `.config/gcloud`, `.config/gh`, `.password-store`, `.netrc`, `.npmrc`, `.pypirc`,
 `.git-credentials`, `.orchestrator`, `.bob` and `Library/Keychains` under the home folder, plus
 any `.env` file, `id_rsa`-style key, `credentials` file or key extension (`.pem`, `.key`, ...).
-A folder that only holds one, such as `~/.config`, may be listed; the store inside it is still
-refused.
+A store matches in any case, as macOS's disk does: `~/.SSH` is `~/.ssh`. A folder that only
+holds one, such as `~/.config`, may be listed; the store inside it is still refused.
+
+One file inside a store holds nothing secret and may be listed by its exact path:
+`~/.orchestrator/hacker/host.log`, the terminal host's log (colour near misses, model switches).
+Granting it opens nothing beside it, and a refusal of anything else in `~/.orchestrator` names it.
 
 The server adds a line to Bob's task naming the paths it may read outside the workspace.
 

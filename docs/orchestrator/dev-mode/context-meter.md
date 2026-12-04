@@ -41,7 +41,8 @@ count; the page only draws it.
 - The Codex and OpenCode readers also keep the id of the thread or session they found. The host
   saves it in the conversation's history record when a read finds it, and at close looks once
   more, even within 5 seconds of an empty Codex lookup; see [session history](session-history.md).
-  Claude Code's id is known up front.
+  The Codex reader also exposes its thread's rollout path (`rolloutPath`) for tracking typed model
+  and effort changes. Claude Code's id is known up front.
 
 ## On the page
 

@@ -6,8 +6,7 @@ import { loadKgCollapsed, saveKgCollapsed } from "../lib/kgPane";
 import { loadPaneLayout, savePaneLayout, type PaneLayout } from "../lib/paneLayout";
 import { holdTerm, releaseTerm } from "../lib/termHold";
 import { ProviderMark } from "./Logos";
-import { providerOfCli } from "../../mcp/term/shellTheme.mjs";
-import type { ProviderId } from "../lib/themes";
+import { providerOfSession } from "../lib/sessionProvider";
 import type { ContextUsage, PaneInfo, TermSession } from "../lib/term";
 import { leadLook, type TermThemes } from "../lib/termTheme";
 
@@ -46,15 +45,6 @@ function BusyDot({ on }: { on: boolean }) {
       style={{ background: on ? "#30a46c" : "transparent", boxShadow: on ? "0 0 6px #30a46c" : "none" }}
     />
   );
-}
-
-/**
- * The provider behind the orchestrator's CLI: Claude Code is Claude and Codex is
- * ChatGPT; OpenCode serves any model, so the model it runs on decides. Null when
- * that is not known. The terminal host works it out the same way (shellTheme.mjs).
- */
-export function providerOfSession(session: TermSession): ProviderId | null {
-  return providerOfCli(session.cli, session.auth?.model);
 }
 
 /** Tokens as people say them: 950, 9.5k, 160k, 1M, 1.05M. */
@@ -516,6 +506,7 @@ export default function HackerWorkspace({
   error,
   changes,
   changeCount,
+  appliedCount,
 }: {
   session: TermSession;
   /** The terminals' colours, light or dark like the app. */
@@ -529,6 +520,8 @@ export default function HackerWorkspace({
   /** The Implementer's changes: applied ones, and open ones with Apply and Discard. The orchestrator applies what the reviewer approves. */
   changes: ReactNode;
   changeCount: number;
+  /** How many changes are applied: a rise means one just was, so the knowledge graph is read at once, not at the next poll. */
+  appliedCount: number;
 }) {
   const [confirmOff, setConfirmOff] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
@@ -539,6 +532,14 @@ export default function HackerWorkspace({
   const [kgVersion, setKgVersion] = useState(0);
   const bumpTree = useRef(0);
   const [treeVersion, setTreeVersion] = useState(0);
+  const lastApplied = useRef(appliedCount);
+  useEffect(() => {
+    if (appliedCount > lastApplied.current) {
+      setTreeVersion(++bumpTree.current);
+      setKgVersion((v) => v + 1);
+    }
+    lastApplied.current = appliedCount;
+  }, [appliedCount]);
   const panes = session.panes ?? [];
   const lead = panes.find((p) => p.kind === "orchestrator");
   const repoName = session.repo?.split("/").filter(Boolean).pop();

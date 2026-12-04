@@ -12,7 +12,7 @@ All page state is per browser and per origin (the dev server's host and port).
 | `sb-<project ref>-auth-token` | The Supabase session: access and refresh tokens and the user | Supabase Auth, at sign-in, refresh and sign-out |
 | `orchestrator.active.v1` | The provider last chosen in the chat | The active provider changes: a pick, a resumed chat's provider, or an open dev session's connected provider |
 | `orchestrator.keys.v1` | Keys saved before keys moved to the account; read only to offer moving them | Nothing writes it now; moving or deleting the keys removes it |
-| `orchestrator.agentKeys.v1` | ICA server, agent keys per CLI (`claude-code`, `codex`, `opencode`), and `last`: CLI, sign-in, ICA `model`, own-account `loginModel`, and `effort` per sign-in, each per CLI | The dev-mode launcher writes the keys, server, CLI and sign-in; a toolbar model or effort switch writes `model`, `loginModel` and `effort` |
+| `orchestrator.agentKeys.v1` | ICA server, agent keys per CLI (`claude-code`, `codex`, `opencode`), and `last`: CLI, sign-in, ICA `model`, own-account `loginModel`, and `effort` per sign-in, each per CLI | The dev-mode launcher writes the keys, server, CLI and sign-in; a toolbar model or effort switch, or a change between two frames of the same open session (one typed into Claude Code's pane), writes `model`, `loginModel` and `effort` |
 | `orchestrator.models.v2` | Model catalog per provider, with time and the saved key's last four characters and save time | A catalog loads or a model is dropped; connecting also writes it once the key is saved |
 | `orchestrator.effort.v1` | Effort levels still offered per provider and model | A model refuses an effort level |
 | `orchestrator.noTools.v1` | Models that refused tools | A tools refusal |

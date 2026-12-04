@@ -55,13 +55,16 @@ the model's name and the effort that will actually be used. With a key and no mo
 The Effort menu sits beside the Model menu and shows only when the current model has levels; it
 lists those levels and nothing else. It shares the Model menu's rules: both are shut while a
 switch runs or any Bob tab is busy. The Model menu shows when there is more than one model, for
-both sign-ins. See [models, switching](models.md).
+both sign-ins. Both menus show the session's current model and effort, so a `/model` or `/effort`
+typed into the Claude Code or Codex pane shows there within 100 ms of the CLI recording it. See [models, switching](models.md).
 
 ## Remembered
 
 In `orchestrator.agentKeys.v1`, per CLI: the ICA model (`model`), the own-account model
-(`loginModel`) and the effort for each sign-in (`effort`). Only a switch from the toolbar updates
-them; Start leaves them as stored. The launcher uses each one that is still offered when the
+(`loginModel`) and the effort for each sign-in (`effort`). A switch from the toolbar updates
+them, and so does a model or effort that changes between two frames of the same open session,
+such as one typed into the Claude Code or Codex pane. A session's first frame, a new session and a resume
+write nothing. Start leaves them as stored. The launcher uses each one that is still offered when the
 chat's pick does not apply, else the first model and the default level. A stored `default` model
 or an empty effort counts as not offered.
 

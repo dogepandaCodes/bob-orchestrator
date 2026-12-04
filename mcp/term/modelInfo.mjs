@@ -25,6 +25,11 @@ export function modelLabel(id) {
   return `${tier[0].toUpperCase()}${tier.slice(1).toLowerCase()} ${major}${minor ? `.${minor}` : ""}`;
 }
 
+/** A model's display name from its catalog entry if given, else from modelLabel. */
+export function displayLabel(id, catalog = null) {
+  return catalog?.find((m) => m.id === id)?.label ?? modelLabel(id);
+}
+
 /**
  * The effort a model runs on when none was chosen (or the one chosen isn't
  * taken): its own default level if it has one, else "high" if offered, else the
