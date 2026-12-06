@@ -2,7 +2,7 @@ import http from "node:http";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, openSync, readFileSync, readdirSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -168,9 +168,15 @@ async function startHost() {
   mkdirSync(HACKER_HOME, { recursive: true });
   const logFd = openSync(join(HACKER_HOME, "host.log"), "a");
   // Detached: the terminals outlive a dev-server restart.
-  spawn(NODE, [HOST_SCRIPT], { detached: true, stdio: ["ignore", logFd, logFd], env: { ...process.env, ...NODE_ENV } }).unref();
+  const child = spawn(NODE, [HOST_SCRIPT], { detached: true, stdio: ["ignore", logFd, logFd], env: { ...process.env, ...NODE_ENV } });
+  closeSync(logFd);
+  // A Node that can't be started (removed by an upgrade while this process ran) is reported, not thrown at the server.
+  let failed = null;
+  child.on("error", (e) => (failed = e));
+  child.unref();
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 250));
+    if (failed) throw new Error(`The terminal host didn't start: ${failed.message}`);
     const h = await hostHealth();
     if (h) return h;
   }
