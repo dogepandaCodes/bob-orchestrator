@@ -16,6 +16,8 @@ import { SignOutModal } from "./components/SignOutModal";
 import { SwitchConfirmModal } from "./components/SwitchConfirmModal";
 import MoveKeysModal from "./components/MoveKeysModal";
 import BridgeStaleBanner from "./components/BridgeStaleBanner";
+import { RemoteBanner, RemoteModal } from "./components/RemoteModal";
+import { useRemote } from "./lib/remote";
 import { IcaConnectModal } from "./components/IcaConnectModal";
 import type { IcaConnection } from "./lib/ica";
 import { ProviderBadge } from "./components/Logos";
@@ -80,6 +82,13 @@ export default function App() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [icaOpen, setIcaOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  // Working on another machine over ssh. ssh's questions (a passphrase, a new host's key) bring the dialog back.
+  const remote = useRemote();
+  const [remoteOpen, setRemoteOpen] = useState(false);
+  const remotePrompt = remote?.prompt?.id ?? null;
+  useEffect(() => {
+    if (remotePrompt) setRemoteOpen(true);
+  }, [remotePrompt]);
 
   // Sign-in, asked for with a reason; what the user was doing carries on once signed in.
   const [login, setLogin] = useState<{ reason?: string } | null>(null);
@@ -636,6 +645,8 @@ export default function App() {
         loggedIn={signedIn}
         account={auth.user?.email ?? auth.user?.name ?? null}
         onToggleAuth={() => (signedIn ? setSignOutOpen(true) : requireSignIn())}
+        remote={remote}
+        onRemote={() => setRemoteOpen(true)}
       />
 
       <main className="flex-1 min-w-0 h-full relative">
@@ -818,6 +829,9 @@ export default function App() {
       )}
 
       <BridgeStaleBanner />
+
+      {!remoteOpen && <RemoteBanner state={remote} onOpen={() => setRemoteOpen(true)} />}
+      {remoteOpen && remote && <RemoteModal state={remote} onClose={() => setRemoteOpen(false)} />}
 
       {icaOpen && <IcaConnectModal keys={keys} onClose={() => setIcaOpen(false)} onConnect={connectIca} />}
 

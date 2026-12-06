@@ -86,7 +86,10 @@ implementers and 2 reviewers. The orchestrator's CLI starts on its first `size` 
 
 ## Lifetime and version
 
-- The bridge starts it detached; output goes to `~/.orchestrator/hacker/host.log`.
+- The bridge starts it detached; output goes to `~/.orchestrator/hacker/host.log`. A Node that
+  cannot be started (removed by an upgrade while the bridge ran) fails the open with its reason.
+- On a [remote host](../remote/host.md) it runs there, and an open fails at once with what to
+  install when node-pty could not be built.
 - Its version is a hash of its own `.mjs` files and eight shared server modules. The bridge
   replaces a host with another version only when no session is open.
 - It binds the socket only if no live host answers there, removes the socket file only if it is

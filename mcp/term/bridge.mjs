@@ -32,6 +32,8 @@ export async function hackerStatus() {
 
 /** `resume`: the id of a dev-mode conversation record to reopen instead of starting a new conversation. */
 export async function openHacker(repo, { cli, auth, appearance, resume }) {
+  // On a remote host where node-pty couldn't be built (mcp/remote/agent.mjs): say what to install, rather than time out starting the host.
+  if (process.env.ORCHESTRATOR_PTY_MISSING) throw Object.assign(new Error(process.env.ORCHESTRATOR_PTY_MISSING), { status: 400 });
   await ensureHost();
   // An ICA key is checked first, with a one-token request per model it lists.
   return hostRequest("POST", "/session/open", { repo, cli, auth, appearance, resume }, { timeout: 120_000 });

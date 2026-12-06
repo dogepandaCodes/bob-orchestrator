@@ -11,6 +11,7 @@ Orchestrator is a local web app in which a chosen model, through ICA or a provid
 - [repositories, selection, folder dialog](repositories/overview.md) -- choosing the repo and the native folder picker
 - [bridge, routes, local-only checks](bridge/overview.md) -- `/bob-api` routes, who may call them, the ICA forwarder
 - [dev mode, terminals, CLIs](dev-mode/overview.md) -- the terminal host, orchestrator CLIs, models, Bob panes, workspace
+- [remote machines, ssh](remote/overview.md) -- working on a repository on another machine over ssh
 - [accounts, sign-in, key store, proxy](accounts/overview.md) -- signing in, the sealed keys, the provider proxy, setup
 - [chat, providers, ICA](chat/overview.md) -- the browser chat loop, adapters, ICA connection, effort, keys
 - [web app, pages, Bob page](web-app/overview.md) -- shell and themes, chat page, Bob page, Dashboard and saved chats

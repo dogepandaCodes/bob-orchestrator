@@ -16,6 +16,8 @@
 | Orchestrator CLI | The terminal host, in a pty | Working directory is the chosen repo | It exits; Enter in its pane restarts it |
 | MCP server, dev-mode copy | The orchestrator CLI, from the MCP config the host writes | The CLI's stdio; `ORCHESTRATOR_REPO`, `ORCHESTRATOR_TEAM` and `ORCHESTRATOR_SESSION` set | The CLI exits |
 | Bob runs | The MCP server for each role call | A headless `bob` child, or a pane in the terminal host when `ORCHESTRATOR_TEAM` is set | The run ends or is cancelled |
+| ssh master | The bridge, on `POST /bob-api/remote/connect` | `ssh -M -N` with a control socket in `~/.orchestrator/ssh/`; every later ssh run reuses its login | Disconnect, the bridge closing, or the connection dropping |
+| Remote agent | The bridge, through the master, on the remote host | `node ~/.orchestrator/server/<version>/mcp/remote/agent.mjs` in an ssh session; serves the bridge on a Unix socket there, forwarded to one here | Its input closes, `SIGTERM` or `SIGHUP`; its terminal host stays |
 
 ## Web copy of the MCP server
 
@@ -65,9 +67,12 @@
 | `ELECTRON_RUN_AS_NODE` | The desktop app's own executable | Set by `mcp/node.mjs` on the MCP server and terminal host it starts, so they run as Node; panes drop it |
 | `ORCHESTRATOR_PORT` | Desktop app | Its server's port; default `8444` |
 | `ORCHESTRATOR_SMOKE` | Desktop app | Loads the page with no window, logs whether it rendered, and quits |
+| `ORCHESTRATOR_SSH` | Bridge | The ssh program for remote connections; default `ssh` on the PATH |
+| `ORCHESTRATOR_PTY_MISSING` | Bridge on a remote host | Set by the agent when node-pty could not be built; dev mode's open answers it as an error |
 
 ## See Also
 
 - [components, layers](components.md) -- what each process is for
 - [MCP server, lifecycle](../mcp-server/overview.md) -- protocol and methods
 - [runtime files, state](../runtime-files/overview.md) -- the files these processes share
+- [remote machines](../remote/overview.md) -- the ssh master and the agent on a host

@@ -4,6 +4,8 @@ import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { NODE, NODE_ENV } from "../node.mjs";
+import { createRemote } from "../remote/connection.mjs";
+import { proxyHttp, proxyUpgrade } from "../remote/proxy.mjs";
 import { closeHacker, hackerStatus, openHacker, pipeUpgrade, setHackerModel } from "../term/bridge.mjs";
 
 /**
@@ -24,6 +26,7 @@ import { closeHacker, hackerStatus, openHacker, pipeUpgrade, setHackerModel } fr
  *   POST /bob-api/changes/discard  { id }         -> orchestrator/discardChange
  *   POST /bob-api/repos/choose                    -> orchestrator/chooseFolder (native dialog)
  *   POST /bob-api/repos/select     { path }       -> orchestrator/setRepo
+ *   POST /bob-api/repos/browse     { path? }      -> orchestrator/listFolder (a folder's subfolders, for picking one on a remote host)
  *   GET  /bob-api/skills                          -> orchestrator/skills
  *   POST /bob-api/skills/read      { path }       -> orchestrator/readSkill
  *   POST /bob-api/skills/auto      { path, auto } -> orchestrator/setSkillAuto
@@ -44,7 +47,17 @@ import { closeHacker, hackerStatus, openHacker, pipeUpgrade, setHackerModel } fr
  *   POST /bob-api/hacker/close                    -> close it
  *   POST /bob-api/hacker/model     { model?, effort? } -> the orchestrator's CLI on another model and/or effort (Claude Code switches in place; Codex and OpenCode restart)
  *   WS   /bob-api/term                            -> dev mode's terminals, proxied to the host
+ *   GET  /bob-api/remote                          -> the remote connection's state (mcp/remote/connection.mjs)
+ *   GET  /bob-api/remote/hosts                    -> the hosts in ~/.ssh/config, and the recently used ones
+ *   POST /bob-api/remote/connect   { host }       -> connect over ssh; poll GET /bob-api/remote for progress
+ *   POST /bob-api/remote/answer    { id, answer } -> answer what ssh asked (answer null: cancel)
+ *   POST /bob-api/remote/disconnect               -> back to this machine
  *   *    /ica-gw/<gateway>/<path>                 -> an ICA server (icaForward)
+ *
+ * While connected to a remote host, every /bob-api route but /remote and /dev
+ * (and the terminals' WebSocket) goes to the bridge on that host, which runs
+ * this same file (mcp/remote/agent.mjs). /ica-gw stays here: the chat's
+ * providers are this machine's.
  *
  * This reads the user's repository, so it answers this machine only: a
  * loopback peer, a localhost Host header (DNS rebinding), and no page from
@@ -67,10 +80,15 @@ const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`)
  * `cwd`: the MCP server's working directory, its repository when none was
  * chosen yet. `log(line)`: where the server's stderr and the ICA forwarder's
  * notes go. `dev`: the dev server's own extras, `stale()` and `restart()`.
- * → { handle(req, res), upgrade(req, socket, head), retire(), openedDevMode() };
+ * `trusted(req)`: whether a request may use the bridge; by default only this
+ * machine and this page (isLocalRequest). `remote`: connecting to other hosts
+ * over ssh, on by default; false on a remote host itself.
+ * → { handle(req, res), upgrade(req, socket, head), retire(), shutdown(), openedDevMode() };
  * handle and upgrade return whether the request was the bridge's.
  */
-export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScript = SERVER_SCRIPT } = {}) {
+export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScript = SERVER_SCRIPT, trusted = isLocalRequest, remote: withRemote = true } = {}) {
+  // An object here stands in for the connection (the tests).
+  const remote = withRemote === true ? createRemote({ log }) : withRemote || null;
   let conn = null;
   let seq = 0;
   // Whether a dev-mode session was opened through this bridge and not closed since. The terminal
@@ -173,7 +191,9 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
   // sends Origin on a WebSocket, and it must be this page.
   const upgrade = (req, socket, head) => {
     if (pathOf(req) !== "/bob-api/term") return false;
-    if (!isLocalRequest(req) || !req.headers.origin) socket.destroy();
+    const target = remote?.target();
+    if (!trusted(req) || !req.headers.origin || target?.error) socket.destroy();
+    else if (target) proxyUpgrade(req, socket, head, target.socket);
     else pipeUpgrade(req, socket, head).catch(() => socket.destroy());
     return true;
   };
@@ -198,7 +218,15 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
       res.setHeader("cache-control", "no-store");
       res.end(JSON.stringify(body));
     };
-    if (!isLocalRequest(req)) return reply(403, { error: "The Bob bridge only answers this machine." });
+    if (!trusted(req)) return reply(403, { error: "The Bob bridge only answers this machine." });
+
+    if (remote && under(route, "/remote")) return remoteApi(req, reply, route);
+    // On a remote host, everything about the repository is the host's; only the dev server's own routes stay.
+    const target = remote?.target();
+    if (target && !under(route, "/dev")) {
+      if (target.socket) return proxyHttp(req, res, target.socket, { host: target.host });
+      return reply(503, { error: target.error, remote: true });
+    }
 
     const ctl = new AbortController();
     res.on("close", () => {
@@ -233,7 +261,7 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
       };
       const HACKER = ["/hacker/open", "/hacker/close", "/hacker/model"];
       const POSTS = [
-        "/call", "/security", "/changes/apply", "/changes/discard", "/repos/choose", "/repos/select", "/knowledge/read", "/knowledge/approve",
+        "/call", "/security", "/changes/apply", "/changes/discard", "/repos/choose", "/repos/select", "/repos/browse", "/knowledge/read", "/knowledge/approve",
         ...(dev ? ["/dev/restart"] : []), ...Object.keys(SKILL_METHODS), ...Object.keys(SESSION_METHODS), ...HACKER,
       ];
       if (req.method !== "POST" || !POSTS.includes(route)) return reply(404, { error: `No such route: ${req.method} /bob-api${route}` });
@@ -281,6 +309,7 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
       }
       if (route === "/hacker/model") return reply(200, await setHackerModel({ model: body.model, effort: body.effort }));
       if (route === "/repos/select") return reply(200, await rpc("orchestrator/setRepo", { path: String(body.path ?? "") }, ctl.signal));
+      if (route === "/repos/browse") return reply(200, await rpc("orchestrator/listFolder", typeof body.path === "string" ? { path: body.path } : {}, ctl.signal));
       if (route === "/changes/apply" || route === "/changes/discard") {
         const method = route === "/changes/apply" ? "orchestrator/applyChange" : "orchestrator/discardChange";
         return reply(200, await rpc(method, { id: String(body.id ?? "") }, ctl.signal, 60_000));
@@ -297,7 +326,44 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
     }
   }
 
-  return { handle, upgrade, retire, openedDevMode: () => openedDevMode };
+  /** The remote connection's own routes, always answered here. */
+  async function remoteApi(req, reply, route) {
+    try {
+      if (req.method === "GET" && route === "/remote") return reply(200, remote.state());
+      if (req.method === "GET" && route === "/remote/hosts") return reply(200, remote.hosts());
+      if (req.method !== "POST" || !["/remote/connect", "/remote/answer", "/remote/disconnect"].includes(route)) {
+        return reply(404, { error: `No such route: ${req.method} /bob-api${route}` });
+      }
+      if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) return reply(415, { error: "Send application/json." });
+      const body = await readJson(req);
+      if (route === "/remote/connect") {
+        try {
+          return reply(200, await remote.connect(String(body.host ?? "")));
+        } catch (e) {
+          return reply(400, { error: e.message });
+        }
+      }
+      if (route === "/remote/answer") {
+        const value = body.answer === null || body.answer === undefined ? null : String(body.answer);
+        try {
+          return reply(200, remote.answer(String(body.id ?? ""), value));
+        } catch (e) {
+          return reply(409, { error: e.message });
+        }
+      }
+      return reply(200, await remote.disconnect());
+    } catch (e) {
+      reply(e.code === -32602 ? 400 : 500, { error: e.message });
+    }
+  }
+
+  // Done for good (the server is closing): the MCP server retired, and a remote connection ended.
+  const shutdown = async () => {
+    retire();
+    await remote?.shutdown();
+  };
+
+  return { handle, upgrade, retire, shutdown, openedDevMode: () => openedDevMode };
 }
 
 /**

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { CornerMark } from "../components/CornerMark";
 import { AddSkillModal } from "../components/AddSkillModal";
+import { FolderBrowser } from "../components/FolderBrowser";
+import { remoteHost, useRemote } from "../lib/remote";
 import type { ProviderId } from "../lib/themes";
 import type { SkillDrafter } from "../lib/skillDraft";
 import { bobReady, useSkills, type BobChange, type BobRepo, type BobSkill, type BobStatus, type SecurityLevel } from "../lib/bob";
@@ -494,7 +496,8 @@ function RepoRow({
 /**
  * Which folder Bob works in. The dialog is the operating system's own, opened
  * by the server — a browser's folder picker gives the page a handle, never the
- * path a Bob process needs.
+ * path a Bob process needs. On a remote host, whose screen nobody sees, the
+ * page browses the host's folders itself.
  */
 function RepoPicker({
   status,
@@ -508,6 +511,8 @@ function RepoPicker({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
+  const [browsing, setBrowsing] = useState(false);
+  const host = remoteHost(useRemote());
   const { current, recent } = status.repos;
 
   const run = async (key: string, fn: () => Promise<unknown>) => {
@@ -527,18 +532,19 @@ function RepoPicker({
         <div className="flex-1 min-w-0">
           <div className="text-[13.5px] font-medium" style={{ color: "var(--fg)" }}>Repository</div>
           <div className="text-[12px] mt-0.5 leading-relaxed" style={{ color: "var(--muted)" }}>
-            Bob works in one folder at a time. A switch applies from the next question, and what Bob found in the
-            previous folder stops being passed to the model.
+            Bob works in one folder at a time{host ? <> on <span className="mono">{host}</span></> : null}. A switch applies from the next
+            question, and what Bob found in the previous folder stops being passed to the model.
           </div>
         </div>
         <button
-          onClick={() => void run("choose", onChoose)}
+          onClick={() => (host ? setBrowsing(true) : void run("choose", onChoose))}
           disabled={busy !== null}
           className="shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-60"
           style={{ background: "var(--accent)", color: "var(--accent-fg)" }}
         >
           {busy === "choose" ? "Waiting for the dialog…" : "Choose folder…"}
         </button>
+        {browsing && host && <FolderBrowser host={host} onPick={onSelect} onClose={() => setBrowsing(false)} />}
       </div>
       <div className="mt-2.5 flex flex-col">
         <RepoRow repo={current} current />
@@ -560,7 +566,7 @@ function RepoPicker({
         <input
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
-          placeholder="…or paste a path, like ~/code/my-site"
+          placeholder={host ? `…or paste a path on ${host}, like ~/code/my-site` : "…or paste a path, like ~/code/my-site"}
           spellCheck={false}
           className="mono flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
           style={{ background: "var(--surface)", color: "var(--fg)", border: "0.5px solid var(--border)" }}
@@ -676,6 +682,7 @@ export function Bob({
 }) {
   const [pending, setPending] = useState<SecurityLevel | null>(null);
   const [securityError, setSecurityError] = useState<string | null>(null);
+  const host = remoteHost(useRemote());
 
   const link = linkOf(status, checking);
   const bob = status?.bob;
@@ -701,7 +708,13 @@ export function Bob({
           <StatusButton link={link} checking={checking} onRefresh={onRefresh} />
         </div>
         <p className="text-[12px] mt-1.5 mb-6 ui" style={{ color: "var(--muted)" }}>
-          Bob runs locally on your machine and feeds the orchestrator grounded facts about your repo.
+          {host ? (
+            <>
+              Bob runs on <span className="mono">{host}</span> over ssh and feeds the orchestrator grounded facts about your repo there.
+            </>
+          ) : (
+            "Bob runs locally on your machine and feeds the orchestrator grounded facts about your repo."
+          )}
         </p>
 
         <div className="ui rounded-xl px-4 py-1.5 mb-4" style={{ background: "var(--card)", border: "0.5px solid var(--border)" }}>
@@ -758,14 +771,25 @@ export function Bob({
         <div className="ui rounded-xl p-5" style={{ background: "var(--card)", border: "0.5px solid var(--border)" }}>
           <div className="flex flex-col gap-5">
             <Step n={1} title="Install Bob Shell" done={bob?.installed}>
-              IBM's installer puts <span className="mono">bob</span> on your PATH. It needs Node 22.15 or newer.
+              IBM's installer puts <span className="mono">bob</span> on your PATH{host ? <> on <span className="mono">{host}</span></> : null}. It needs
+              Node 22.15 or newer.
               <Code>{`curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash`}</Code>
             </Step>
 
             <Step n={2} title="Give it an API key" done={bob?.keySet}>
-              Create an <span className="font-medium">Inference</span> key at bob.ibm.com, then add it to{" "}
-              <span className="mono">~/.zshrc</span> in your own terminal — never paste it here. Restart the dev
-              server and Claude Code afterwards so both inherit it.
+              {host ? (
+                <>
+                  Create an <span className="font-medium">Inference</span> key at bob.ibm.com, then add it to the shell profile on{" "}
+                  <span className="mono">{host}</span> (<span className="mono">~/.bashrc</span> or <span className="mono">~/.zshrc</span>) in
+                  your own ssh session — never paste it here. Reconnect afterwards so Orchestrator there inherits it.
+                </>
+              ) : (
+                <>
+                  Create an <span className="font-medium">Inference</span> key at bob.ibm.com, then add it to{" "}
+                  <span className="mono">~/.zshrc</span> in your own terminal — never paste it here. Restart the dev
+                  server and Claude Code afterwards so both inherit it.
+                </>
+              )}
               <Code>{`export BOB_API_KEY="…"`}</Code>
             </Step>
 

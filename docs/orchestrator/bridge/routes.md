@@ -20,6 +20,7 @@ the [desktop app](../build/desktop-app.md)'s own server. Every request first pas
 | `POST /bob-api/changes/discard` | `{ id }` | `orchestrator/discardChange` | 60 s |
 | `POST /bob-api/repos/choose` | `{}` | `orchestrator/chooseFolder` | 5 minutes |
 | `POST /bob-api/repos/select` | `{ path }` | `orchestrator/setRepo` | 15 s |
+| `POST /bob-api/repos/browse` | `{ path? }` | `orchestrator/listFolder` | 15 s |
 | `GET /bob-api/skills` | none | `orchestrator/skills` | 15 s |
 | `POST /bob-api/skills/read`, `auto`, `create`, `update`, `roles` | The method's params | `orchestrator/readSkill`, `setSkillAuto`, `createSkill`, `updateSkill`, `setRolesUseSkills` | 15 s |
 | `GET /bob-api/knowledge?repo=<path>` | none | `orchestrator/knowledge` | 15 s |
@@ -36,8 +37,17 @@ the [desktop app](../build/desktop-app.md)'s own server. Every request first pas
 | `GET /bob-api/dev` | none | Nothing: answers `{ bridgeStale }`, always `false` outside the dev server | None |
 | `POST /bob-api/dev/restart` | `{}` | Nothing: answers `{ restarting: true }`, then restarts the dev server about 100 ms later; `404` outside the dev server | None |
 | WebSocket `/bob-api/term` | Frames | Piped byte for byte to the host's `/ws` | None |
+| `GET /bob-api/remote` | none | The remote connection's state | None |
+| `GET /bob-api/remote/hosts` | none | Hosts from `~/.ssh/config` and recent ones | None |
+| `POST /bob-api/remote/connect` | `{ host }` | Starts connecting and answers the state at once; a host ssh can't use, or a connect already under way, is `400` | None |
+| `POST /bob-api/remote/answer` | `{ id, answer }` | Answers what ssh asked; `answer: null` cancels; a question no longer open is `409` | None |
+| `POST /bob-api/remote/disconnect` | `{}` | Back to this machine | None |
 
 `tools/call` has no limit because Bob runs have none; the chat's Stop button cancels one.
+
+While connected to a remote host, every route above but `/bob-api/remote*` and `/bob-api/dev*` goes
+to the bridge on the host, and the WebSocket with them; while the host can't be reached they answer
+`503`. See [remote, connection](../remote/connection.md).
 
 ## Request handling
 
@@ -71,3 +81,4 @@ change, `bridgeStale` is `true` until the dev server restarts. See
 - [dev mode, terminal host](../dev-mode/terminal-host.md) -- the host's own routes
 - [dev mode, session history](../dev-mode/session-history.md) -- what `resume` and the session routes act on
 - [ICA forwarder](ica-forwarder.md) -- the bridge's other route
+- [remote, connection](../remote/connection.md) -- the `/bob-api/remote` routes and forwarding

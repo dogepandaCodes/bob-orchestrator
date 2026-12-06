@@ -28,6 +28,11 @@ prefix means the home folder. The check refuses, with code `-32602`:
 
 The comparison uses the folder's real path, so a symlink into a refused folder is refused too.
 
+On a [remote host](../remote/overview.md), **Choose folder…** opens a folder browser in the page
+instead of the OS dialog, which would open on the host's own screen. It lists one folder's
+subfolders at a time through `orchestrator/listFolder`, marks git checkouts, takes a typed path,
+and does not offer the home folder or `/` themselves. Pasting a path works too.
+
 ## Saved state
 
 `~/.orchestrator/repos.json` (under `ORCHESTRATOR_HOME` when set) holds `current` and `recent` (up

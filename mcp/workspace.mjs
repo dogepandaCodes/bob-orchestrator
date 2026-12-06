@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
@@ -114,6 +114,67 @@ export function selectRepo(input) {
   current = path;
   save({ current: path, recent: recent.slice(0, MAX_RECENT) });
   return describe(path);
+}
+
+/* ---------------------------------------------------------- folder browser */
+
+const MAX_LISTED = 500;
+
+/**
+ * A folder's subfolders, for choosing one in the page where no folder dialog
+ * can open: on a remote host (mcp/remote/). Hidden folders and the ones Bob
+ * never works in are left out; each says whether it is a git checkout. With no
+ * path: the current repository's parent, or the home folder.
+ * → { path, display, parent, home, folders: [{ name, path, git }], more }
+ */
+export function listFolder(input) {
+  let raw = String(input ?? "").trim();
+  if (!raw) {
+    const parent = dirname(current);
+    const inState = current.split(sep).includes(".orchestrator");
+    raw = !inState && existsSync(parent) ? parent : HOME;
+  }
+  if (raw === "~" || raw.startsWith("~/")) raw = join(HOME, raw.slice(1));
+  if (!isAbsolute(raw)) throw refuse("Give the folder's full path, like ~/code.");
+  let path;
+  try {
+    path = realpathSync(raw);
+  } catch {
+    throw refuse(`${raw} doesn't exist.`);
+  }
+  if (!statSync(path).isDirectory()) throw refuse(`${display(path)} is a file, not a folder.`);
+  if (NEVER.some((d) => path === d || path.startsWith(d + sep))) throw refuse(`${display(path)} holds credentials or system files.`);
+  let entries;
+  try {
+    entries = readdirSync(path, { withFileTypes: true });
+  } catch (e) {
+    throw refuse(`${display(path)} can't be read (${e.code ?? e.message}).`);
+  }
+  const folders = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) continue;
+    const full = join(path, entry.name);
+    let dir = entry.isDirectory();
+    if (!dir && entry.isSymbolicLink()) {
+      try {
+        dir = statSync(full).isDirectory();
+      } catch {
+        dir = false;
+      }
+    }
+    if (!dir || NEVER.includes(full)) continue;
+    folders.push({ name: entry.name, path: full, git: existsSync(join(full, ".git")) });
+  }
+  folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+  const parent = dirname(path);
+  return {
+    path,
+    display: display(path),
+    parent: parent === path ? null : parent,
+    home: HOME,
+    folders: folders.slice(0, MAX_LISTED),
+    more: Math.max(0, folders.length - MAX_LISTED),
+  };
 }
 
 /* ---------------------------------------------------------- native dialog */

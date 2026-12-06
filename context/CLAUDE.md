@@ -1201,6 +1201,19 @@ Apple Developer ID, so it is ad-hoc signed (a downloaded copy opens through
 The website (Vercel, the user's own domain) is the download and setup page:
 `site/`, static, linking to the newest GitHub release's dmgs by their fixed names.
 
+**Remote machines the Remote-SSH way (2026-12-06).** Colleagues' repositories
+often live on VMs. Like VS Code, the page stays local and the work moves: the
+bridge connects with the system's own `ssh` (one master connection, every
+question ssh asks shown in the page through `SSH_ASKPASS`), copies its server
+code to `~/.orchestrator/server/<version>` on the host, starts
+`mcp/remote/agent.mjs` there, and forwards that agent's Unix socket to one
+here. Every repository route then goes to the host; sign-in, the account's keys
+and the chat's providers stay on the Mac. The host needs its own Node.js, git
+and Bob; nothing is installed for the user. node-pty has no Linux build, so the
+agent builds it on the host once, and without a compiler only dev mode is lost.
+The page reloads when the machine it works on changes, rather than every view
+learning to refetch.
+
 **GitHub and Google sign-in in the user's browser (2026-12-06).** In Electron's
 window the provider page had no passkeys, Touch ID or saved passwords, and
 Google refuses embedded windows. The desktop app now opens the provider in the

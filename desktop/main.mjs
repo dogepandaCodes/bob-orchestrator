@@ -1,8 +1,8 @@
 import { BrowserWindow, app, dialog, shell } from "electron";
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { adoptShellEnv } from "../mcp/shellenv.mjs";
 
 /**
  * The desktop app: the same page and bridge as `pnpm dev`, in a window of its
@@ -27,55 +27,6 @@ const log = (line) => {
     // logging must never stop the app
   }
 };
-
-/* ------------------------------------------------------- the user's shell */
-
-// Variables a login shell sets that belong to that shell, not to the programs this app starts.
-const SHELL_OWN = new Set(["_", "PWD", "OLDPWD", "SHLVL", "ELECTRON_RUN_AS_NODE"]);
-
-/**
- * The environment of the user's login shell. An app opened from the Dock gets
- * only a bare PATH, so `bob`, `claude` or Homebrew's `git` wouldn't be found,
- * and settings such as BOB_API_KEY that a shell profile exports would be
- * missing. Under `pnpm dev` the terminal supplies both; here the shell is asked.
- */
-function loginShellEnv() {
-  const shellPath = process.env.SHELL || "/bin/zsh";
-  const mark = "__ORCHESTRATOR_ENV__";
-  return new Promise((done) => {
-    execFile(
-      shellPath,
-      ["-ilc", `printf '${mark}'; /usr/bin/env -0; printf '${mark}'`],
-      { timeout: 10_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, DISABLE_AUTO_UPDATE: "true", ZSH_TMUX_AUTOSTARTED: "true" } },
-      (error, stdout) => {
-        const text = String(stdout ?? "");
-        const start = text.indexOf(mark);
-        const end = text.lastIndexOf(mark);
-        if (start === -1 || end <= start) {
-          log(`shell environment not read from ${shellPath}${error ? `: ${error.message}` : ""}`);
-          return done({});
-        }
-        const env = {};
-        for (const entry of text.slice(start + mark.length, end).split("\0")) {
-          const eq = entry.indexOf("=");
-          if (eq > 0 && !SHELL_OWN.has(entry.slice(0, eq))) env[entry.slice(0, eq)] = entry.slice(eq + 1);
-        }
-        done(env);
-      },
-    );
-  });
-}
-
-async function adoptShellEnv() {
-  const env = await loginShellEnv();
-  const before = process.env.PATH ?? "";
-  Object.assign(process.env, env);
-  // The shell's PATH first, then what the app had, then the usual install places.
-  const extra = ["/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".local", "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-  const parts = [...(env.PATH ?? "").split(":"), ...before.split(":"), ...extra].filter(Boolean);
-  process.env.PATH = [...new Set(parts)].join(":");
-  delete process.env.ELECTRON_RUN_AS_NODE;
-}
 
 /* ------------------------------------------------------ what must be here */
 
@@ -222,7 +173,8 @@ if (!app.requestSingleInstanceLock()) {
       // stdout only
     }
     log(`Orchestrator ${app.getVersion()} starting (Electron ${process.versions.electron}, Node ${process.versions.node})`);
-    await adoptShellEnv();
+    // An app opened from the Dock gets a bare PATH and none of what a shell profile exports.
+    await adoptShellEnv({ log });
     if (!process.env.ORCHESTRATOR_SMOKE) await checkPrerequisites();
 
     // Until the user chooses a project, the MCP server works in an empty folder

@@ -21,6 +21,11 @@ id and a rename; the CLI config files are written in place.
 | `hacker/cli/opencode.json`, `hacker/cli/team-lead.md` | The host, before starting OpenCode | OpenCode | Rewritten on each start |
 | `settings.json` | `orchestrator/setSecurity`, `orchestrator/setRolesUseSkills`: `security`, `rolesUseSkills` | Every server copy, on every call | Rewritten on each change; see [MCP server, settings](../mcp-server/settings.md) |
 | `repos.json` | `orchestrator/setRepo`: `current`, `recent` | Every server copy, at startup and for the repo list | Rewritten on each choice; see [repositories, selection](../repositories/selection.md) |
+| `remote.json` | The bridge, on each successful remote connect: `recent`, up to 8 hosts | The remote dialog's host list | Rewritten on each connect |
+| `ssh/askpass.sh`, `ssh/<id>.ctl`, `ssh/<id>.sock`, `ssh/<id>.ask` | The bridge, while connecting to or connected to a host (folder `0o700`; a private `/tmp` folder when this path is too long for a socket) | ssh, the askpass program, the bridge | The sockets are removed on disconnect; the script is rewritten on each connect |
+| `server/<version>/` | A remote connect, on the host: the copied server, and on Linux `pty-build.log` and `.pty-build-failed` | The remote agent | Kept; earlier versions are not removed |
+| `remote/<id>.sock` | The remote agent, on the host, mode `0o600` | ssh's forwarding | Removed when the agent stops |
+| `Choose a project/` | The remote agent, on the host (the desktop app's is in `~/Library/Application Support/Orchestrator`) | The MCP server there, until a project is chosen | Kept; empty |
 
 None of these files holds a key: agent keys reach the CLI only as environment variables.
 

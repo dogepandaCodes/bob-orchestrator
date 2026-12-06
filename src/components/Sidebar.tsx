@@ -1,5 +1,7 @@
 import type { ReactElement } from "react";
 import bobIcon from "../imports/bob.png";
+import type { RemoteState } from "../lib/remote";
+import { RemoteIcon } from "./RemoteModal";
 
 type Page = "dashboard" | "home" | "context" | "bob";
 
@@ -25,6 +27,8 @@ export function Sidebar({
   loggedIn,
   account,
   onToggleAuth,
+  remote,
+  onRemote,
 }: {
   page: Page;
   onNavigate: (p: Page) => void;
@@ -35,6 +39,9 @@ export function Sidebar({
   /** Who is signed in (email, else name), for the button's tooltip. */
   account?: string | null;
   onToggleAuth: () => void;
+  /** The ssh connection's state; null hides the button (a bridge without it). */
+  remote: RemoteState | null;
+  onRemote: () => void;
 }) {
   const items: Page[] = ["dashboard", "home", "context", "bob"];
   return (
@@ -86,11 +93,13 @@ export function Sidebar({
         })}
       </div>
 
+      {remote && <RemoteButton remote={remote} onClick={onRemote} />}
+
       <button
         onClick={onToggleAuth}
         aria-label={loggedIn ? "Sign out" : "Sign in"}
         title={loggedIn ? `Signed in${account ? ` as ${account}` : ""}. Sign out` : "Sign in"}
-        className="mt-auto w-10 h-10 rounded-lg inline-flex items-center justify-center transition-colors"
+        className={`${remote ? "mt-2" : "mt-auto"} w-10 h-10 rounded-lg inline-flex items-center justify-center transition-colors`}
         style={{ color: "var(--muted)" }}
       >
         {loggedIn ? (
@@ -114,6 +123,35 @@ export function Sidebar({
         )}
       </button>
     </aside>
+  );
+}
+
+/** Which machine the app works on, as an editor's remote button: filled while on another one. */
+function RemoteButton({ remote, onClick }: { remote: RemoteState; onClick: () => void }) {
+  const on = remote.target === "remote";
+  const trouble = on && (remote.phase === "lost" || remote.phase === "failed");
+  const busy = remote.phase === "connecting";
+  const title = busy
+    ? `Connecting to ${remote.host}…`
+    : on
+      ? `${trouble ? "Lost" : "Working on"} ${remote.host} over ssh. Click to manage the connection`
+      : "Working on this Mac. Click to work on another machine over ssh";
+  return (
+    <button
+      onClick={onClick}
+      aria-label={title}
+      title={title}
+      className="mt-auto w-10 h-10 rounded-lg inline-flex items-center justify-center transition-colors relative"
+      style={
+        on
+          ? { background: trouble ? "#e2a336" : "var(--accent)", color: trouble ? "#1a1a1a" : "var(--accent-fg)" }
+          : { color: busy ? "var(--accent)" : "var(--muted)" }
+      }
+    >
+      <span className={busy ? "animate-pulse" : undefined}>
+        <RemoteIcon />
+      </span>
+    </button>
   );
 }
 

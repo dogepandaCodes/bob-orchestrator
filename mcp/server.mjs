@@ -22,7 +22,7 @@
 import { createInterface } from "node:readline";
 import { basename } from "node:path";
 import { PLAYBOOK, listTools, runTool } from "./repo.mjs";
-import { checkRepo, chooseFolder, listRepos, repoRoot, selectRepo, warmFolderDialog } from "./workspace.mjs";
+import { checkRepo, chooseFolder, listFolder, listRepos, repoRoot, selectRepo, warmFolderDialog } from "./workspace.mjs";
 import { knowledgeGraphs, readKnowledgePage } from "./knowledge.mjs";
 import { approveUpdates } from "./kgupdates.mjs";
 import { bobAvailable, bobKeySet, bobVersion } from "./bob.mjs";
@@ -386,6 +386,10 @@ async function handle(msg) {
       // client that never calls them keeps the repo it started with.
       case "orchestrator/chooseFolder":
         return ok(id, { path: await chooseFolder() });
+
+      // The page's own folder browser, where no dialog can open (a remote host).
+      case "orchestrator/listFolder":
+        return ok(id, listFolder(params?.path));
 
       case "orchestrator/setRepo": {
         const repo = selectRepo(params?.path);

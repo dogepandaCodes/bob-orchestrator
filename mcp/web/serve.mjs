@@ -121,11 +121,13 @@ export function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", dist = DI
         port: actual,
         // Whether the page opened a dev-mode session through this server and hasn't closed it.
         openedDevMode: api.openedDevMode,
+        // Retires the MCP server and ends a remote connection, then stops serving.
         close: () =>
           new Promise((closed) => {
-            api.retire();
-            server.close(() => closed());
-            server.closeAllConnections();
+            void api.shutdown().finally(() => {
+              server.close(() => closed());
+              server.closeAllConnections();
+            });
           }),
       });
     });

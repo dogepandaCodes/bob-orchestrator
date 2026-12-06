@@ -22,6 +22,7 @@ Their results are not passed through the security filter, except a conversation'
 | `orchestrator/setSessionSummary` | `id`, `title`, `text` | Saves a summary, trimmed to 80 and 600 characters, without changing `updated` | `{ session }` |
 | `orchestrator/deleteSession` | `id` | Removes the conversation's record, and only that file | `{ sessions, changesBySession }` |
 | `orchestrator/chooseFolder` | none | Opens the OS folder dialog | `{ path }` |
+| `orchestrator/listFolder` | `path?` | Lists a folder's subfolders, hidden and refused ones left out, at most 500; no path: the current repo's parent, or home | `{ path, display, parent, home, folders: [{ name, path, git }], more }` |
 | `orchestrator/setRepo` | `path` | Switches every tool to that repo | Status |
 | `orchestrator/skills` | none | Lists Bob's skills for the repo | `{ repo, rolesUseSkills, skills }` |
 | `orchestrator/readSkill` | `path` | Reads one skill file | Its content |

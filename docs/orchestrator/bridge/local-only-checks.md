@@ -16,7 +16,9 @@ pass three checks.
 | Origin header | Absent, or its host and port equal the `Host` header | `403` |
 
 The WebSocket `/bob-api/term` passes the same checks and must also carry an `Origin` header;
-otherwise the socket is destroyed. A cross-site form cannot reach the POST routes, because they
+otherwise the socket is destroyed. A request forwarded to a remote host passes them here first; the
+bridge on the host (`createApi` with `trusted`) accepts every request on its Unix socket, whose mode
+`0600` limits it to the user. See [remote, host](../remote/host.md). A cross-site form cannot reach the POST routes, because they
 also require a JSON content type.
 
 ## What the checks establish

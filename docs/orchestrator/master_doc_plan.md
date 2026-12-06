@@ -37,6 +37,7 @@ Source paths are relative to the repository root. Aliases:
 | CHUNK-10 | Chat and providers | `{l}useChat.ts`, `{l}providers/*`, `{l}keys.ts`, `{l}ica.ts` | Chat loop, provider adapters, keys, ICA | `chat` | COMPLETED |
 | CHUNK-11 | Web app pages | `src/App.tsx`, `{p}*`, `{c}*` (non-dev-mode), `{l}themes.ts`, `{l}bob.ts`, `{l}sessions.ts`, `{l}skillDraft.ts`, `{l}summarize.ts`, `{l}data.ts`, `{l}useModalPresence.ts`, `{l}sessionProvider.ts` | Screens, Bob page, sessions | `web-app` | COMPLETED |
 | CHUNK-13 | Accounts | `supabase/config.toml`, `supabase/migrations/*`, `supabase/functions/*`, `supabase/templates/*`, `{l}supabase.ts`, `{l}auth.ts`, `{l}keys.ts`, `{l}providers/transport.ts`, `{c}LoginModal.tsx`, `{c}SessionLock.tsx`, `{c}MoveKeysModal.tsx` | Sign-in, sessions, the key store, the provider proxy, setup | `accounts` | COMPLETED |
+| CHUNK-14 | Remote machines | `{m}remote/*`, `{m}shellenv.mjs`, `{m}web/api.mjs` (forwarding), `{l}remote.ts`, `{c}RemoteModal.tsx`, `{c}FolderBrowser.tsx` | Connecting over ssh, the agent on the host, what is copied there | `remote` | COMPLETED |
 | CHUNK-12 | Runtime files | Every reader and writer of `~/.orchestrator`, `{m}*.local.json` (read only before the move), browser storage, Bob's databases | State files, owners, lifetimes | `runtime-files` | COMPLETED |
 
 ## Gaps and Open Questions

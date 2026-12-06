@@ -19,6 +19,7 @@ type Api = {
   handle(req: IncomingMessage, res: ServerResponse): boolean
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean
   retire(): void
+  shutdown(): Promise<void>
 }
 type Bridge = {
   createApi(options: { cwd: string; log(line: string): void; dev: { stale(): boolean; restart(): void } }): Api
@@ -61,7 +62,10 @@ const loadBridge = (): Promise<Bridge> => {
 
 // The files the bridge (mcp/web/api.mjs) pulls in. The running bridge holds their code from when it was loaded.
 const BRIDGE_FILES = new Set(
-  ['web/api.mjs', 'node.mjs', 'term/bridge.mjs', 'term/clis.mjs', 'term/client.mjs', 'playbook.mjs', 'devsessions.mjs', 'term/modelInfo.mjs'].map((f) =>
+  [
+    'web/api.mjs', 'node.mjs', 'term/bridge.mjs', 'term/clis.mjs', 'term/client.mjs', 'playbook.mjs', 'devsessions.mjs', 'term/modelInfo.mjs',
+    'remote/connection.mjs', 'remote/proxy.mjs', 'remote/sshconfig.mjs', 'remote/bundle.mjs', 'remote/tar.mjs',
+  ].map((f) =>
     path.resolve(__dirname, 'mcp', f),
   ),
 )
@@ -460,7 +464,8 @@ function bobBridge(): Plugin {
             throw e
           }))
 
-      server.httpServer?.on('close', () => void api?.then((a) => a.retire()))
+      // Closing (a restart, or stopping the dev server) also ends a remote connection: its ssh processes are this server's.
+      server.httpServer?.on('close', () => void api?.then((a) => a.shutdown()))
       server.httpServer?.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
         // Vite's own hot-reload socket shares this server: leave every other path to it.
         if ((req.url ?? '').split('?')[0] !== '/bob-api/term') return
