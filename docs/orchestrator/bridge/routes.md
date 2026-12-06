@@ -37,6 +37,8 @@ the [desktop app](../build/desktop-app.md)'s own server. Every request first pas
 | `GET /bob-api/dev` | none | Nothing: answers `{ bridgeStale }`, always `false` outside the dev server | None |
 | `POST /bob-api/dev/restart` | `{}` | Nothing: answers `{ restarting: true }`, then restarts the dev server about 100 ms later; `404` outside the dev server | None |
 | WebSocket `/bob-api/term` | Frames | Piped byte for byte to the host's `/ws` | None |
+| `GET /bob-api/approvals` | none | Reads `~/.orchestrator/approvals/` directly, not through the MCP server: the pushes and pull requests waiting for the user | None |
+| `POST /bob-api/approvals/decide` | `{ id, allow }` | Writes the user's answer; a request no longer waiting is `404` | None |
 | `GET /bob-api/remote` | none | The remote connection's state | None |
 | `GET /bob-api/remote/hosts` | none | Hosts from `~/.ssh/config` and recent ones | None |
 | `POST /bob-api/remote/connect` | `{ host }` | Starts connecting and answers the state at once; a host ssh can't use, or a connect already under way, is `400` | None |
@@ -82,3 +84,4 @@ change, `bridgeStale` is `true` until the dev server restarts. See
 - [dev mode, session history](../dev-mode/session-history.md) -- what `resume` and the session routes act on
 - [ICA forwarder](ica-forwarder.md) -- the bridge's other route
 - [remote, connection](../remote/connection.md) -- the `/bob-api/remote` routes and forwarding
+- [team tools, git](../team-tools/git-tools.md) -- what asks for an approval

@@ -64,7 +64,7 @@ const loadBridge = (): Promise<Bridge> => {
 const BRIDGE_FILES = new Set(
   [
     'web/api.mjs', 'node.mjs', 'term/bridge.mjs', 'term/clis.mjs', 'term/client.mjs', 'playbook.mjs', 'devsessions.mjs', 'term/modelInfo.mjs',
-    'remote/connection.mjs', 'remote/proxy.mjs', 'remote/sshconfig.mjs', 'remote/bundle.mjs', 'remote/tar.mjs',
+    'remote/connection.mjs', 'remote/proxy.mjs', 'remote/sshconfig.mjs', 'remote/bundle.mjs', 'remote/tar.mjs', 'approvals.mjs',
   ].map((f) =>
     path.resolve(__dirname, 'mcp', f),
   ),

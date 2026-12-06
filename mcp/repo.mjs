@@ -11,6 +11,7 @@ import { coverageText, graphRoots, knowledgeCoverage, knowledgeIndexText, readKn
 import { implementerKnowledgeNote } from "./playbook.mjs";
 import { grantNote, parseGrants } from "./outside.mjs";
 import { callOrigin } from "./progress.mjs";
+import { GIT_TOOLS, GIT_TOOL_NAMES, runGitTool } from "./gitops.mjs";
 
 const SKIP_DIRS = new Set([
   "node_modules", ".git", "dist", "build", ".next", ".cache", ".vite", "coverage", ".figma",
@@ -310,9 +311,12 @@ const CHANGE_TOOLS = new Set(["implement_change", "review_change", "apply_change
 // Not cached: the repo can change at runtime, and so can whether it is under git.
 const repoIsGit = () => repoTop(repoRoot()) !== null;
 
-/** Bob's tools only where Bob can answer, and changes only where git can hold them. */
+/** Bob's tools only where Bob can answer, and changes and git only where git can hold them. */
 export function listTools() {
-  return TOOLS.filter((t) => (!BOB_TOOLS.has(t.name) || bobAvailable()) && (!CHANGE_TOOLS.has(t.name) || repoIsGit()));
+  const git = repoIsGit();
+  return [...TOOLS, ...GIT_TOOLS].filter(
+    (t) => (!BOB_TOOLS.has(t.name) || bobAvailable()) && ((!CHANGE_TOOLS.has(t.name) && !GIT_TOOL_NAMES.has(t.name)) || git),
+  );
 }
 
 // How the orchestrator leads the team: the MCP server's instructions, and the
@@ -726,6 +730,7 @@ async function applyApproved(args) {
  * questions and changes.
  */
 export async function runTool(name, args = {}, signal) {
+  if (GIT_TOOL_NAMES.has(name)) return runGitTool(name, args, signal);
   const text = scan(name, args);
   if (text !== undefined) return { text, meta: SCANNER };
 

@@ -82,3 +82,4 @@ change tools are, with or without Bob.
 - [changes, lifecycle](../changes/overview.md) -- worktrees, records, apply and discard
 - [Bob roles, modes](../bob-roles/role-modes.md) -- what the implementer and reviewer may do
 - [playbook, team lead](playbook.md) -- the order the model is told to follow
+- [git tools](git-tools.md) -- committing, pushing and opening a pull request when the user asks

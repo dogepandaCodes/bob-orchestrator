@@ -17,6 +17,7 @@ import { SwitchConfirmModal } from "./components/SwitchConfirmModal";
 import MoveKeysModal from "./components/MoveKeysModal";
 import BridgeStaleBanner from "./components/BridgeStaleBanner";
 import { RemoteBanner, RemoteModal } from "./components/RemoteModal";
+import { ApprovalPrompt } from "./components/ApprovalPrompt";
 import { useRemote } from "./lib/remote";
 import { IcaConnectModal } from "./components/IcaConnectModal";
 import type { IcaConnection } from "./lib/ica";
@@ -832,6 +833,9 @@ export default function App() {
 
       {!remoteOpen && <RemoteBanner state={remote} onOpen={() => setRemoteOpen(true)} />}
       {remoteOpen && remote && <RemoteModal state={remote} onClose={() => setRemoteOpen(false)} />}
+
+      {/* A push or pull request the orchestrator is waiting for the user to allow, from the chat or dev mode. */}
+      <ApprovalPrompt />
 
       {icaOpen && <IcaConnectModal keys={keys} onClose={() => setIcaOpen(false)} onConnect={connectIca} />}
 

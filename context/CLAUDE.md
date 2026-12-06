@@ -1221,6 +1221,18 @@ default browser, the browser returns to the same `localhost:8444` redirect URL
 as before (no Supabase change), and the app's server hands the code to the
 waiting window, which alone holds the PKCE verifier (`mcp/web/signin.mjs`).
 
+**The team lead runs git, and the user allows what leaves the machine
+(2026-12-06).** The orchestrator has no shell, so git came as team tools
+(`mcp/gitops.mjs`): status freely; commit, branch and pull when the user asks;
+push and pull requests only after the user clicks Allow in the app, which shows
+the commits and where they go (`mcp/approvals.mjs`, a request file the bridge
+lists for the page, so it works for the chat's server and dev mode's alike, on
+a remote host too). A file rather than a tool argument, because the model must
+not be able to approve itself. Never a force push; the default branch only when
+the user named it; credential-looking files stay out of a commit unless named.
+Pull requests go through `gh` when it is signed in, else a link to the
+filled-in form.
+
 **The download page takes bob.ibm.com's look, not its brand (2026-12-06).** Dark
 first with a toggle, IBM Plex (self-hosted under the OFL, since the page's CSP
 allows only its own files), gradient pills, rounded feature cards with the app

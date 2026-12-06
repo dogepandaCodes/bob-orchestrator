@@ -29,6 +29,7 @@ import { bobAvailable, bobKeySet, bobVersion } from "./bob.mjs";
 import { installRoles, rolesStatus } from "./roles.mjs";
 import { applyChange, discardChange, listAllChanges, listChanges, tidyChanges } from "./changes.mjs";
 import { applySecurity } from "./redact.mjs";
+import { setClient } from "./approvals.mjs";
 import { LEVELS, rolesUseSkills, securityLevel, setRolesUseSkills, setSecurityLevel } from "./settings.mjs";
 import { createSkill, listSkills, readSkillContent, setSkillAuto, updateSkill } from "./skills.mjs";
 import { withConversation, withProgress } from "./progress.mjs";
@@ -65,6 +66,8 @@ function initialize(params) {
   const version =
     typeof requested === "string" && VERSION_SHAPE.test(requested) ? requested : PREFERRED_VERSION;
   log(`initialize: client asked for ${requested ?? "(none)"} -> agreeing to ${version}`);
+  // Which client this is decides who approves a push or a pull request (approvals.mjs).
+  setClient(params?.clientInfo?.name);
   return {
     protocolVersion: version,
     capabilities: { tools: { listChanged: false } },

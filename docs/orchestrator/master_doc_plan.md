@@ -28,7 +28,7 @@ Source paths are relative to the repository root. Aliases:
 | CHUNK-01 | Architecture | `package.json`, `index.html`, `src/main.tsx`, `src/App.tsx`, `vite.config.ts` (plugin list), `{m}server.mjs` (entry), `.mcp.json` | Parts, processes, how they talk | `architecture` | COMPLETED |
 | CHUNK-02 | Build and toolchain | `package.json`, `pnpm-lock.yaml`, `vite.config.ts`, `tsconfig.json`, `.mise.toml`, `src/index.css`, `.figma/make/*`, `desktop/main.mjs`, `desktop/build/adhoc-sign.cjs`, `electron-builder.yml`, `{m}web/serve.mjs`, `{m}node.mjs`, `site/*` | Scripts, dependencies, plugins, versions, the desktop app, the download site | `build` | COMPLETED |
 | CHUNK-03 | MCP server | `{m}server.mjs`, `{m}redact.mjs`, `{m}settings.mjs`, `{m}statefile.mjs`, `.mcp.json` | Protocol, methods, security filter, settings | `mcp-server` | COMPLETED |
-| CHUNK-04 | Team tools and playbook | `{m}repo.mjs`, `{m}playbook.mjs` (incl. `read_knowledge`) | Every model-facing tool, route scanner, playbook | `team-tools` | COMPLETED |
+| CHUNK-04 | Team tools and playbook | `{m}repo.mjs`, `{m}playbook.mjs` (incl. `read_knowledge`), `{m}gitops.mjs`, `{m}approvals.mjs`, `{l}approvals.ts`, `{c}ApprovalPrompt.tsx` | Every model-facing tool, route scanner, playbook | `team-tools` | COMPLETED |
 | CHUNK-05 | Bob roles | `{m}bob.mjs`, `{m}roles.mjs`, `{m}roles/custom_modes.yaml`, `{m}bobstore.mjs`, `{m}skills.mjs` | Running Bob, role modes, reports, skills | `bob-roles` | COMPLETED |
 | CHUNK-06 | Changes and worktrees | `{m}changes.mjs`, `{m}kgupdates.mjs` | Change lifecycle, apply, discard | `changes` | COMPLETED |
 | CHUNK-07 | Repositories | `{m}workspace.mjs`, `{m}folder-dialog.js` | Repo list, selection, folder dialog | `repositories` | COMPLETED |

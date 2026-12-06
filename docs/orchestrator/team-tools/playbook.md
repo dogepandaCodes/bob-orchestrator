@@ -34,6 +34,10 @@ One block of rules for every orchestrator model:
 - A teammate that reaches its turn limit keeps its work and is continued, not restarted: the
   same `change_id` for the implementer or reviewer, or `follow_up` for `delegate`.
 - Answers cite `file:line`; a citation the server marked as not holding up is not evidence.
+- git: `git_status` freely; a commit, branch, pull, push or pull request only when the user asked
+  for it in the conversation, never as a step of its own. A push or pull request waits for the
+  user in the app, which the model says; the default branch is pushed to only when the user named
+  it. A push or pull request is claimed only after the tool said so, with the link it returns.
 
 | Delivered as | To |
 |---|---|

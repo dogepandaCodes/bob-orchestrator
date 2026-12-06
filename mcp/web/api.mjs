@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { decide, listApprovals } from "../approvals.mjs";
 import { NODE, NODE_ENV } from "../node.mjs";
 import { createRemote } from "../remote/connection.mjs";
 import { proxyHttp, proxyUpgrade } from "../remote/proxy.mjs";
@@ -40,6 +41,8 @@ import { closeHacker, hackerStatus, openHacker, pipeUpgrade, setHackerModel } fr
  *   POST /bob-api/sessions/excerpt { id }         -> orchestrator/sessionExcerpt (the conversation's text, through the security filter)
  *   POST /bob-api/sessions/summary { id, title, text } -> orchestrator/setSessionSummary
  *   POST /bob-api/sessions/delete  { id }         -> orchestrator/deleteSession (this app's record only)
+ *   GET  /bob-api/approvals                       -> { approvals }: pushes and pull requests waiting for the user (mcp/approvals.mjs)
+ *   POST /bob-api/approvals/decide { id, allow }  -> the user's answer to one
  *   GET  /bob-api/dev                             -> { bridgeStale }: bridge code changed since it was loaded (always false outside the dev server)
  *   POST /bob-api/dev/restart                     -> restart the dev server (reloads the page); the dev server only
  *   GET  /bob-api/hacker                          -> dev mode: CLIs installed, the open session
@@ -246,6 +249,8 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
       // Dev mode's terminals live in their own host process
       // (mcp/term/host.mjs); these open and close its session.
       if (req.method === "GET" && route === "/hacker") return reply(200, await hackerStatus());
+      // Read from their files, not the MCP server: the page asks every few seconds.
+      if (req.method === "GET" && route === "/approvals") return reply(200, { approvals: listApprovals() });
       if (req.method === "GET" && route === "/dev") return reply(200, { bridgeStale: Boolean(dev?.stale()) });
       const SKILL_METHODS = {
         "/skills/read": "orchestrator/readSkill",
@@ -261,7 +266,7 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
       };
       const HACKER = ["/hacker/open", "/hacker/close", "/hacker/model"];
       const POSTS = [
-        "/call", "/security", "/changes/apply", "/changes/discard", "/repos/choose", "/repos/select", "/repos/browse", "/knowledge/read", "/knowledge/approve",
+        "/call", "/security", "/changes/apply", "/changes/discard", "/repos/choose", "/repos/select", "/repos/browse", "/knowledge/read", "/knowledge/approve", "/approvals/decide",
         ...(dev ? ["/dev/restart"] : []), ...Object.keys(SKILL_METHODS), ...Object.keys(SESSION_METHODS), ...HACKER,
       ];
       if (req.method !== "POST" || !POSTS.includes(route)) return reply(404, { error: `No such route: ${req.method} /bob-api${route}` });
@@ -274,6 +279,11 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
         return reply(200, { restarting: true });
       }
       if (route === "/security") return reply(200, await rpc("orchestrator/setSecurity", { level: body.level }, ctl.signal));
+      // Only this route answers a push or pull request: it is the page's Allow button, behind the local-only checks above.
+      if (route === "/approvals/decide") {
+        if (!decide(String(body.id ?? ""), body.allow === true)) return reply(404, { error: "That request is no longer waiting." });
+        return reply(200, { approvals: listApprovals() });
+      }
       // Applying writes to the user's checkout. Here it is the page's own
       // Apply button, behind the local-only checks above. The orchestrator
       // applies through apply_change instead, which only takes a change the
