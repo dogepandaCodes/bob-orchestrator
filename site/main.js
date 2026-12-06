@@ -1,6 +1,8 @@
 // The page works without this file: it adds copy buttons, the header's light and dark toggle, the
 // Mac or Windows setup steps, and points out the download that matches the visitor's computer.
 
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 function addCopyButtons() {
   for (const box of document.querySelectorAll(".cmd")) {
     const code = box.querySelector("code");
@@ -92,7 +94,19 @@ function osSwitch() {
     document.documentElement.dataset.os = os;
     for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.show === os));
   };
-  for (const b of buttons) b.addEventListener("click", () => show(b.dataset.show));
+  for (const b of buttons) {
+    b.addEventListener("click", () => {
+      const os = b.dataset.show;
+      if (os === document.documentElement.dataset.os) return;
+      show(os);
+      if (calm()) return;
+      // The steps just shown rise into place; restarting the animation needs a style flush between.
+      const shown = document.querySelectorAll(`.steps [data-os="${os}"]`);
+      for (const el of shown) el.classList.remove("os-in");
+      void document.body.offsetWidth;
+      for (const el of shown) el.classList.add("os-in");
+    });
+  }
   show(platform() === "win" ? "win" : "mac");
 }
 
@@ -102,8 +116,7 @@ function themeToggle() {
   const light = matchMedia("(prefers-color-scheme: light)");
   const showing = () => document.documentElement.dataset.theme ?? (light.matches ? "light" : "dark");
   const label = () => button.setAttribute("aria-label", `Switch to the ${showing() === "dark" ? "light" : "dark"} theme`);
-  button.addEventListener("click", () => {
-    const next = showing() === "dark" ? "light" : "dark";
+  const apply = (next) => {
     document.documentElement.dataset.theme = next;
     try {
       localStorage.setItem("theme", next);
@@ -111,6 +124,35 @@ function themeToggle() {
       // Not remembered; it still switches.
     }
     label();
+  };
+  button.addEventListener("click", () => {
+    const next = showing() === "dark" ? "light" : "dark";
+    if (calm()) return apply(next);
+    if (!document.startViewTransition) {
+      // No view transitions (an older Firefox or Safari): the colours fade instead.
+      const root = document.documentElement;
+      root.classList.add("theme-fading");
+      apply(next);
+      clearTimeout(themeToggle.fade);
+      themeToggle.fade = setTimeout(() => root.classList.remove("theme-fading"), 400);
+      return;
+    }
+    // The new theme spreads in a circle from the toggle until it covers the window.
+    const box = button.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const y = box.top + box.height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const change = document.startViewTransition(() => apply(next));
+    change.ready
+      .then(() =>
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+          { duration: 560, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", pseudoElement: "::view-transition-new(root)" },
+        ),
+      )
+      .catch(() => {
+        // Skipped (another switch began, or the tab was hidden): the theme has still changed.
+      });
   });
   light.addEventListener("change", label);
   label();

@@ -25,6 +25,12 @@ A Windows visitor gets the Windows download marked and the Windows steps; a phon
 visitor gets a note instead. The setup steps carry `data-os="mac"` or `"win"`, and a switch above
 them changes which show; without `main.js`, both do.
 
+The toggles move rather than jump: a new theme spreads in a circle from the header's toggle (a view
+transition; browsers without one fade the colours) while the moon and sun turn into each other; the
+switch's highlight slides to the system picked and its steps rise into place; a help answer opens
+to its height where the browser supports `::details-content`, else at once. With reduced motion
+set, everything changes at once.
+
 Bob Shell's step adds IBM's npm package, `@ibm/bob`, from the public registry
 (`--registry=https://registry.npmjs.org/`) for when IBM's installer fails. Help says to add the same
 option when npm answers `E401` or `E403`: a machine set to a private mirror, or one sending an old
