@@ -485,7 +485,7 @@ details > p:last-child, details > .cmd:last-child { margin-bottom: 20px; }
 .foot { margin-top: 64px; border-top: 1px solid var(--line); }
 .foot-grid { max-width: 1200px; margin: 0 auto; padding: 56px 24px 72px; display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 32px; }
 .foot-brand p { color: var(--muted); margin: 14px 0 0; font-size: 15px; }
-.foot-brand img { border-radius: 10px; }
+.foot-brand .mark { display: block; }
 .foot h2 { font-size: 17px; margin: 0 0 14px; }
 .foot-grid > div:not(.foot-brand) { display: flex; flex-direction: column; gap: 10px; }
 .foot a { color: var(--muted); text-decoration: none; font-size: 15px; }

@@ -16,7 +16,7 @@ It has no build step and loads nothing from other sites.
 | `site/theme.js` | Applies the theme chosen with the toggle before the first paint (an inline script would break the content security policy) |
 | `site/main.js` | Copy buttons on each command, the theme toggle, the Mac or Windows setup steps, and a "Matches this Mac" (or PC) mark on one download |
 | `site/fonts/` | IBM Plex Sans 400, 500, 600 and Plex Mono 400, Latin subsets as WOFF2, with their licence (`OFL.txt`) |
-| `site/favicon.svg` | The browser tab's icon: IBM Bob's hard-hat mark, in its light colours, on a white tile |
+| `site/icon.svg` | The browser tab's icon: IBM Bob's hard-hat mark, in its light colours, on a white tile; `favicon.ico` (16 and 32 pixels) and `apple-touch-icon.png` (180) are rendered from it for browsers without SVG icons. All three stay out of Git LFS (`.gitattributes`), like the fonts |
 | `site/vercel.json` | Vercel settings: no framework, clean URLs, and a content security policy that allows only the site's own files |
 
 The page works without `main.js`. The chip comes from the browser's architecture hint (Chrome and
