@@ -10,7 +10,7 @@ line. stdout carries protocol messages only; every diagnostic goes to stderr.
 
 | Method | Answer |
 |---|---|
-| `initialize` | `protocolVersion`, `capabilities: { tools: { listChanged: false } }`, `serverInfo`, and `instructions` (the playbook) |
+| `initialize` | `protocolVersion`, `capabilities: { tools: { listChanged: false } }`, `serverInfo`, and `instructions` (the playbook). The client's `clientInfo.name` is kept: `orchestrator-web` (the bridge) waits for the app to approve a push or pull request; see [git tools](../team-tools/git-tools.md) |
 | `notifications/initialized` | None |
 | `notifications/cancelled` | None; aborts the call whose id is `requestId` |
 | `ping` | `{}` |

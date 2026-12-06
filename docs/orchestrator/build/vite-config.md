@@ -27,7 +27,7 @@ All values are set in `vite.config.ts`.
 | `figma-error-overlay-replay` | yes | Resends the last build error to a browser that connects later |
 | `figma-react-refresh-boundary-fallback` | yes | Full reload when a module stops defining a React Refresh boundary |
 | `figma-make-kit` | yes | Serves `/.figma/make/kit.html` with a registry of `*.stories.*` files |
-| `bob-bridge` | yes | Mounts the bridge, `mcp/web/api.mjs` (`/bob-api`, the terminal WebSocket, `/ica-gw`), loaded on first use; retires its MCP server copy when a server `.mjs` file changes, and tells the page when the bridge's own files change; see [bridge](../bridge/overview.md) |
+| `bob-bridge` | yes | Mounts the bridge, `mcp/web/api.mjs` (`/bob-api`, the terminal WebSocket, `/ica-gw`), loaded on first use; retires its MCP server copy when a server `.mjs` file changes, and tells the page when the bridge's own files change (`api.mjs` and what it loads: the terminal host's client, the remote connection's modules, `approvals.mjs`); see [bridge](../bridge/overview.md) |
 
 ## Site configuration
 

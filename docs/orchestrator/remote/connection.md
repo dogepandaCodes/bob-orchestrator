@@ -22,16 +22,10 @@ bridge has no remote routes and the page no remote button.
 Every run after the first reuses the master's login. A failed step ends the attempt; the page shows
 the reason and ssh's own output.
 
-## The host's requirements, checked in the probe
-
-| Missing | The attempt says |
-|---|---|
-| Linux or macOS | The host's system isn't one Orchestrator works on |
-| Node.js 22.15 or newer on the login shell's PATH | Install it there (for example with nvm), then connect again |
-| A Node.js path free of quotes, `$`, backticks or backslashes | It can't be started safely |
-| `tar` | Copying the server needs it |
-
-git and Bob are reported, not required: the Bob page and the connected dialog say what is missing.
+The probe ends the attempt, saying what to do, when the host isn't Linux or macOS, has no Node.js
+22.15 or newer on its login shell's PATH (or one at a path holding quotes, `$`, backticks or
+backslashes), or has no `tar`. git and Bob are reported, not required: the Bob page and the
+connected dialog say what is missing.
 
 ## What ssh asks
 
@@ -74,18 +68,11 @@ run there. The master or the agent ending while connected turns the state to `lo
 
 ## State
 
-`GET /bob-api/remote` answers:
-
-| Field | Meaning |
-|---|---|
-| `target` | `local` or `remote`, as above |
-| `phase` | `idle`, `connecting`, `connected`, `lost` or `failed` |
-| `host` | As typed or picked |
-| `step` | The step under way, while connecting |
-| `prompt` | `{ id, text, kind }` while ssh waits for an answer |
-| `error`, `detail` | Why it failed or was lost; ssh's output |
-| `info` | The host's `os`, `arch`, `hostname`, `home`, `node`, `git`, `bob`, `version`, and `pty` (whether dev mode's terminals can run) |
-| `connectedAt` | When it connected |
+`GET /bob-api/remote` answers `target` (as above); `phase`: `idle`, `connecting`, `connected`,
+`lost` or `failed`; `host` as typed or picked; `step` while connecting; `prompt`
+(`{ id, text, kind }`) while ssh waits for an answer; `error` and `detail` (ssh's output); `info`,
+the host's `os`, `arch`, `hostname`, `home`, `node`, `git`, `bob`, `version` and `pty` (whether
+dev mode's terminals can run); and `connectedAt`.
 
 `GET /bob-api/remote/hosts` lists the `Host` aliases in `~/.ssh/config` and the files it
 `Include`s (patterns with `*`, `?` or `!` left out), each with its `HostName`, `User` and `Port`, and
@@ -99,12 +86,10 @@ A typed host is `alias`, `host`, `user@host`, `user@host:port` or `[v6]:port`. O
 - The sidebar's **<>** button, above sign-in, opens the dialog; it is filled with the accent while on
   a host, and amber when the connection is lost.
 - The dialog lists recent and configured hosts, takes a typed one, shows each step and what ssh
-  asks, and once connected shows the host's system, Node.js, Bob, git and terminals, with
-  **Disconnect**.
-- A question from ssh opens the dialog by itself.
-- The page polls the state every 0.6 s while connecting, every 4 s while on a host, else every 30 s
-  and on focus. When the machine it works on changes (connected, disconnected, or reconnected after
-  a drop) it reloads, so every page reads from the new one.
+  asks (a question opens it by itself), and once connected the host's system, Node.js, Bob, git and
+  terminals, with **Disconnect**.
+- The page polls the state every 0.6 s while connecting, every 4 s on a host, else every 30 s and on
+  focus, and reloads when the machine it works on changes, so every page reads from the new one.
 - While the host is unreachable, a banner at the top offers **Reconnect**.
 
 ## See Also

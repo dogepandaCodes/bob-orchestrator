@@ -22,13 +22,14 @@ prefix means the home folder. The check refuses, with code `-32602`:
 |---|---|
 | Empty input or a relative path | Asks for a full path |
 | A path that does not exist, or a file | Says so |
-| `/` or the home folder itself | A whole drive or home folder |
+| A drive's root (`/`, `C:\`) or the home folder itself | A whole drive or home folder |
 | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config`, `~/.bob`, `~/.claude`, `~/.orchestrator`, `~/Library`, or anything inside them | Holds credentials or system files |
 | `/System`, `/Library`, `/usr`, `/bin`, `/sbin`, `/etc`, `/private/etc`, `/dev`, `/Applications`, or anything inside them | Same |
+| On Windows: the Windows folder, `Program Files`, `Program Files (x86)`, `ProgramData`, `~\AppData`, or anything inside them | Same |
 
 The comparison uses the folder's real path, so a symlink into a refused folder is refused too.
 
-On a [remote host](../remote/overview.md), **Choose folder…** opens a folder browser in the page
+On a [remote host](../remote/overview.md), **Choose folder...** opens a folder browser in the page
 instead of the OS dialog, which would open on the host's own screen. It lists one folder's
 subfolders at a time through `orchestrator/listFolder`, marks git checkouts, takes a typed path,
 and does not offer the home folder or `/` themselves. Pasting a path works too.

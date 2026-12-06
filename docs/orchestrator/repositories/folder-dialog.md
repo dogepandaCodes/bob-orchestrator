@@ -5,7 +5,9 @@
 
 `orchestrator/chooseFolder` opens the folder dialog on the machine running the server, so the
 page gets a real path. It returns `{ path }`, with `null` when the user cancels; the page then
-selects that path with `orchestrator/setRepo`. The bridge gives this call five minutes.
+selects that path with `orchestrator/setRepo`. The bridge gives this call five minutes. On a
+[remote host](../remote/overview.md), whose screen nobody sees, the page browses its folders itself
+instead, through `orchestrator/listFolder`; see [selection](selection.md).
 
 ## Commands by platform
 

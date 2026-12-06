@@ -1,6 +1,6 @@
 <!-- title: App Shell and Navigation -->
-<!-- keywords: pages, sidebar, themes, provider switch, sign in -->
-<!-- summary: The app's pages, the per-provider themes, how switching providers works, and the sign-in button. -->
+<!-- keywords: pages, sidebar, themes, remote button, approval dialog -->
+<!-- summary: The app's pages, the per-provider themes, the sidebar's buttons, and what can ask over any page. -->
 # App Shell and Navigation
 
 The app is one React page with a sidebar and four pages. It opens on the chat.
@@ -43,39 +43,26 @@ mode the user left. It starts light until dark is first turned on. See
 
 ## Providers
 
-- The first provider connected becomes active; later connections do not change the selection.
-- Connecting through ICA overwrites only the providers the ICA key has a model for, direct keys
-  included. Providers with no model keep their direct connection. The ICA dialog names the direct
-  connections it replaces before connecting.
-- The account dial and the Dashboard selector are blocked while a reply streams. With turns on
-  screen they ask first, unless the user chose not to be asked again this session. The selector's
-  menu stays open and dims the other providers with the same tooltip as the dial.
-- The account dial commits on release. A press that moves 6 px or less is a click on the pressed
-  badge; a longer drag steps from the pressed badge, one provider per 44 px, within the connected
-  list. A cancelled touch switches nothing. While locked, the dial's badges show the tooltip
-  "Wait for the reply to finish" and ignore presses and keys.
-- Resuming a chat from the Context page skips both the lock and the confirm. It switches only if
-  the chat's last provider is connected and not active. Resumed while a signed-in user's connections
-  load, it switches, animated, once they have, and the load's own pick does not override it; signed
-  out, it does nothing more. A dev conversation reopens inside an overlay begun at the click.
-- An open dev session moves the active provider, without the confirm, when its provider becomes
-  known or changes (start, resume, reload, an OpenCode model switch) and is connected. The switch
-  is quiet, with no fade or "Restoring conversation", as the theme changed with the session. It
-  happens once per change, so a later Dashboard pick stays, and turning the session off resets it.
-  It waits for the connections to load and for a streaming reply to end.
-- A switch fades to the incoming provider's badge for 300 ms, swaps, holds 250 ms, and fades out
-  for 300 ms. A plain 400 ms timer shows "Restoring conversation", so every animated switch shows
-  it. With reduced motion, or a dev session open, it swaps at once, with no overlay (except a dev
-  resume's held overlay).
-- The conversation stays: the next provider gets the flattened history and Bob's facts. See
-  [chat, turn loop](../chat/turn-loop.md).
-- Model and effort choices are kept per provider for the session.
+Which provider is active, and how the account dial and the Dashboard switch it, are in
+[switching providers](provider-switch.md).
 
-## Sign in
+## Sidebar
 
-The sidebar's button above the dark-mode toggle opens the sign-in dialog (an emailed code, and
-GitHub or Google when the project offers them), or, when signed in, a sign-out confirmation. Its
-tooltip names the account. See [accounts, sign-in](../accounts/sign-in.md).
+From the top: the four pages, then at the bottom three buttons.
+
+| Button | Does |
+|---|---|
+| **<>** (not on Windows) | Opens the remote dialog; filled with the accent while the app works on a remote host, amber when that connection is lost. See [remote, connection](../remote/connection.md) |
+| Sign in or out | The sign-in dialog (an emailed code, and GitHub or Google when the project offers them), or, signed in, a sign-out confirmation; its tooltip names the account. See [accounts, sign-in](../accounts/sign-in.md) |
+| Dark mode | See Themes above |
+
+## Asked over any page
+
+- A push or pull request the orchestrator wants, from the chat or dev mode, opens a dialog over
+  whatever page is showing, with the commits and where they go, until the user allows it or not.
+  See [git tools](../team-tools/git-tools.md).
+- A remote host that can't be reached shows a banner at the top with **Reconnect**, and a question
+  ssh asks while connecting opens the remote dialog.
 
 ## Errors and reloads
 
@@ -99,4 +86,5 @@ dismiss buttons, appears when the dev server's bridge code changes; only Restart
 - [accounts, sign-in](../accounts/sign-in.md) -- what signing in does
 - [chat page, traces](home-chat.md) -- the main page
 - [chat, providers](../chat/providers.md) -- what a provider is underneath
+- [switching providers](provider-switch.md) -- the active provider and the switch
 - [runtime files, browser storage](../runtime-files/overview.md) -- what persists

@@ -34,7 +34,7 @@ naming it. Both functions check the caller themselves, so the platform's JWT che
 
 | Setting | Value |
 |---|---|
-| Site URL and redirect URLs | `http://localhost:8443` and the deployed address |
+| Site URL and redirect URLs | `http://localhost:8443`, `http://localhost:8444` (the desktop app, where GitHub and Google send the user's browser back) and the deployed address |
 | Email code | 6 digits, valid 3600 seconds |
 | Sign-in email | Carries the code (the template uses Supabase's token field); on the free plan the template can change only once a custom sender is set, and until then the email carries Supabase's default link |
 | Email sender | A custom SMTP provider; Supabase's own only reaches the project's team, 2 per hour |

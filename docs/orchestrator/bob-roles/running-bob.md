@@ -7,7 +7,8 @@ Every role call outside dev mode is one headless Bob run.
 
 ## Command
 
-The server runs `BOB_BIN` (default `bob`) with no shell:
+The server runs `BOB_BIN` (default `bob`) with no shell, except on Windows, where npm's
+`bob.cmd` can only start through `cmd.exe`, its arguments quoted:
 
 ```
 bob run --format json --workspace <workspace> --mode <role slug> --max-turns <n> [--resume <task id>] <boundary flags>
@@ -15,7 +16,8 @@ bob run --format json --workspace <workspace> --mode <role slug> --max-turns <n>
 
 - The working directory is the workspace; the prompt is written to stdin, not passed in argv.
 - `--resume` continues an earlier task: a `follow_up`, or a change's implementer or reviewer.
-- A run is killed with `SIGTERM` when the caller aborts or the role's time limit passes.
+- A run is killed with `SIGTERM` when the caller aborts or the role's time limit passes; on Windows
+  its whole process tree is ended (`taskkill /T /F`).
 - stdout is kept up to 4 MiB and stderr up to 64,000 characters.
 
 ## Boundary flags
@@ -51,7 +53,8 @@ within N s"; that failure, like a spawn error, carries neither.
 ## Availability
 
 Bob counts as installed when `BOB_BIN` names an existing file, or when no `BOB_BIN` is set and a
-`bob` file exists in a `PATH` folder. The check does not run Bob. Without it, `tools/list` drops
+`bob` file exists in a `PATH` folder (on Windows, `bob` with one of the PATHEXT extensions, such as
+`bob.cmd`). The check does not run Bob. Without it, `tools/list` drops
 `delegate` and the change tools. `tools/list` also drops the change tools when the repository is
 not under git. The status report gives the Bob version and whether `BOB_API_KEY` is set.
 

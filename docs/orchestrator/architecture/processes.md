@@ -68,6 +68,7 @@
 | `ORCHESTRATOR_PORT` | Desktop app | Its server's port; default `8444` |
 | `ORCHESTRATOR_SMOKE` | Desktop app | Loads the page with no window, logs whether it rendered, and quits |
 | `ORCHESTRATOR_SSH` | Bridge | The ssh program for remote connections; default `ssh` on the PATH |
+| `ORCHESTRATOR_GH` | MCP server | The GitHub CLI the git tools use for pull requests; default `gh` on the PATH |
 | `ORCHESTRATOR_PTY_MISSING` | Bridge on a remote host | Set by the agent when node-pty could not be built; dev mode's open answers it as an error |
 
 ## See Also

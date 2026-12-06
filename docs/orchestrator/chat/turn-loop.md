@@ -31,7 +31,9 @@ when tools are not offered, so a switch to another provider keeps them.
 
 1. When the reply stops to call tools, every call in that round runs at once through
    `POST /bob-api/call`. Arguments that are not valid JSON come back as an error result.
-2. Each call shows on the page as a running fact, then as done, error or stopped.
+2. Each call shows on the page as a running fact, then as done, error or stopped. A `git_push` or
+   `create_pull_request` stays running while it waits for the user to allow it in the app's
+   approval dialog; see [git tools](../team-tools/git-tools.md).
 3. The round's text, calls and results are appended, and the model is asked again.
 4. There is no cap on rounds or calls; the loop ends when the model stops calling tools.
 

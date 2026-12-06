@@ -53,8 +53,11 @@ Dev mode adds a longer brief to the orchestrator CLI's own system prompt, naming
 - Seven steps: plan (starting with `read_knowledge`), find out (parallel explorers, given the
   relevant pages), settle doubts (verifier), change (implementer, even one line, with the pages
   to update), review until approved, apply, report with citations.
-- It has no file, shell or editing tools by design, must not ask the user to do the work, must
-  not paste code for the user, and says so if `implement_change` is missing (not a git repo).
+- A git section: `git_status` freely; commit, branch, pull, push or a pull request only when the
+  user asks, never as a step of its own; a push or pull request waits for the user's Allow in the
+  app; the default branch only when named. Applied changes stay uncommitted until the user asks.
+- Its only tools are the team's and those git tools, by design: it must not ask the user to do the
+  work, must not paste code for the user, and says so if `implement_change` is missing (not a git repo).
 - Plain conversation is answered directly.
 
 `leadBrief` rewrites each team tool name to the name the CLI shows its model, such as

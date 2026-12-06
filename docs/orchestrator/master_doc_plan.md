@@ -42,7 +42,10 @@ Source paths are relative to the repository root. Aliases:
 
 ## Gaps and Open Questions
 
-- How a `vite build` output would reach the MCP server: both bridge plugins are dev-only.
+- The Windows build has not been run on Windows; dev mode there would need node-pty on a named
+  pipe and a way to hand the CLIs their multi-line arguments.
+- The git tools' push and pull request were tested against a local bare repository, not GitHub;
+  remote machines against a local sshd, not a Linux host (node-pty's build there is untested).
 - Whether ICA serves `/v1/responses`, which Codex needs in dev mode.
 - Bob's own formats the code depends on (task database schema, interface markers, flag
   semantics such as `--auto-approve`) are described only by comments; Claude Code's projects

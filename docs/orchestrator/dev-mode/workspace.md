@@ -17,6 +17,7 @@ disabled until a CLI is installed. Signed out, it asks for sign-in first; then i
 | ICA server | Defaults to the server the chat's ICA connection uses, else Global |
 | Key | Masked once saved, with Replace |
 | Start | Disabled until the CLI is installed and, for ICA, a key and server are set; with the own account, until the CLI lists a model |
+| On Windows | None of the above: only why dev mode isn't available there yet, with Start disabled; see [Windows app](../build/windows-app.md) |
 
 ## Agent keys
 
