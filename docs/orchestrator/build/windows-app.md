@@ -32,7 +32,7 @@ inspected on a Mac.
 |---|---|
 | Installer | NSIS, `release/Orchestrator-Setup-x64.exe`: one click, for the current user only, no administrator rights; a Start-menu entry |
 | Contents | As on the Mac, without node-pty's native builds or its Windows console helpers (removed after packing) |
-| Icon | `icon.ico`, 16 to 256 pixels, a fuller tile than the Mac's; set on the program by electron-builder |
+| Icon | `icon.ico`, 16 to 256 pixels, a fuller tile than the Mac's; set on the program by electron-builder. The installer and its progress window show `installer.ico`, IBM Bob's hard-hat mark |
 | Signing | None: there is no code-signing certificate |
 
 ## Installing
