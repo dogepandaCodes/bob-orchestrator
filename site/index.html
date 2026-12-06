@@ -289,6 +289,8 @@
             <h3>Bob Shell</h3>
             <p>It runs the agents. IBM's installer puts <code>bob</code> on your PATH:</p>
             <div class="cmd"><code>curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash</code></div>
+            <p>If the installer fails, install IBM's package from npm instead:</p>
+            <div class="cmd"><code>npm install -g @ibm/bob --registry=https://registry.npmjs.org/</code></div>
             <p>Create an <strong>Inference</strong> key at <a href="https://bob.ibm.com">bob.ibm.com</a> and add it to <code>~/.zshrc</code>.
               Keep it in your own shell profile; never paste it into the app or a chat.</p>
             <div class="cmd"><code>export BOB_API_KEY="your-key"</code></div>
@@ -300,10 +302,12 @@
             <h3>A coding CLI <span class="tag">for dev mode only</span></h3>
             <p>Chat works without one. Each signs in with an ICA key you add in the app; Claude Code and Codex can use your own account instead.</p>
             <dl class="clis">
-              <dt>Claude Code</dt><dd><div class="cmd"><code>npm install -g @anthropic-ai/claude-code</code></div></dd>
+              <dt>Claude Code</dt><dd><div class="cmd"><code>npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code</code></div></dd>
               <dt>Codex</dt><dd><div class="cmd"><code>npm install -g @openai/codex</code></div></dd>
-              <dt>OpenCode</dt><dd><div class="cmd"><code>npm install -g opencode-ai</code></div></dd>
+              <dt>OpenCode</dt><dd><div class="cmd"><code>npm install -g opencode-ai --allow-scripts=opencode-ai</code></div></dd>
             </dl>
+            <p>Claude Code and OpenCode finish installing with a script of their own, which newer versions of npm skip unless
+              <code>--allow-scripts</code> names the package. Older npm ignores the option.</p>
           </div>
         </div>
 
@@ -324,6 +328,8 @@
             <h3>Bob Shell</h3>
             <p>It runs the agents. IBM's installer for Windows:</p>
             <div class="cmd"><code>powershell -ep Bypass "iwr https://bob.ibm.com/download/bobshell.ps1 -OutFile $env:TMP\bob.ps1; &amp;$env:TMP\bob.ps1"</code></div>
+            <p>If the installer fails, install IBM's package from npm instead:</p>
+            <div class="cmd"><code>npm install -g @ibm/bob --registry=https://registry.npmjs.org/</code></div>
             <p>Create an <strong>Inference</strong> key at <a href="https://bob.ibm.com">bob.ibm.com</a> and save it as your user's environment
               variable. Keep it there; never paste it into the app or a chat.</p>
             <div class="cmd"><code>[System.Environment]::SetEnvironmentVariable('BOB_API_KEY', 'your-key', 'User')</code></div>
@@ -400,6 +406,8 @@
         <ul class="plain-list">
           <li><strong>Node.js 24 or newer</strong>, git, and <strong>Bob Shell</strong>, with <code>BOB_API_KEY</code> exported in its
             shell profile (<code>~/.bashrc</code> or <code>~/.zshrc</code>). Run <code>bob chat</code> there once to accept the license.</li>
+          <li>Install with npm there and get <code>E401</code> or <code>E403</code>? See <a href="#npm-registry">npm refuses to
+            install</a> under Help.</li>
           <li>For dev mode on Linux, a compiler to build its terminals once: <code>sudo apt install build-essential python3</code> on Debian
             or Ubuntu, <code>sudo dnf install gcc-c++ make python3</code> on RHEL or Fedora. Chat and the Bob page work without it.</li>
         </ul>
@@ -423,6 +431,25 @@
             <code>bob --version</code> works in a new Terminal window, then quit Orchestrator with ⌘Q and open it again.</p>
           <p>On Windows, a program sees a new PATH or environment variable only once it is started again. Check that
             <code>bob --version</code> works in a new PowerShell window, then close Orchestrator and open it again.</p>
+        </details>
+
+        <details id="npm-registry">
+          <summary>npm refuses to install, with E401, E403 or “Unable to authenticate”</summary>
+          <p>Your npm is set to use a private registry, such as a company mirror, or still sends an old login. Work machines and
+            cloud VMs often come set up this way. Every package here is public, so take it from npm's public registry by adding
+            this to the install command:</p>
+          <div class="cmd"><code>--registry=https://registry.npmjs.org/</code></div>
+          <p>For example:</p>
+          <div class="cmd"><code>npm install -g @openai/codex --registry=https://registry.npmjs.org/</code></div>
+          <p><code>npm config get registry</code> shows the registry npm uses now.</p>
+        </details>
+
+        <details data-os="mac">
+          <summary><span><code>claude</code> or <code>opencode</code> says its binary isn't installed</span></summary>
+          <p>npm installed it without running its setup script, which newer versions of npm skip unless it is allowed. Run the
+            script yourself; it copies the program npm already downloaded into place:</p>
+          <div class="cmd"><code>node "$(npm root -g)/@anthropic-ai/claude-code/install.cjs"</code></div>
+          <div class="cmd"><code>node "$(npm root -g)/opencode-ai/postinstall.mjs"</code></div>
         </details>
 
         <details>

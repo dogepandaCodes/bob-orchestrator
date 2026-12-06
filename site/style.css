@@ -390,7 +390,7 @@ html[data-os] .os-switch { display: flex; }
   border: 1px solid var(--line);
   font-size: 14px;
 }
-.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: pre; padding: 2px 0; }
+.cmd code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0; }
 .copy {
   flex: none; cursor: pointer;
   font: 600 12.5px "IBM Plex Sans", sans-serif;

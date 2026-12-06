@@ -1,16 +1,17 @@
 <!-- title: Download Site -->
 <!-- keywords: download page, site/, Vercel, GitHub Releases, dmg links, setup guide -->
-<!-- summary: The static page colleagues download the Mac app from, where its links point, and how it is deployed. -->
+<!-- summary: The static page colleagues download the app from, where its links point, and how it is deployed. -->
 # Download Site
 
-`site/` is a static page, separate from the app, where people download the Mac app and set it up.
+`site/` is a static page, separate from the app, where people download the app for a Mac or a
+Windows PC and set it up.
 It has no build step and loads nothing from other sites.
 
 ## Files
 
 | File | Holds |
 |---|---|
-| `site/index.html` | The page: the two download buttons, the tools to install first, the install and first-run steps, and help |
+| `site/index.html` | The page: the three download buttons (two Macs, Windows), the tools to install first, the install and first-run steps, and help |
 | `site/style.css` | Its styles: dark first, light from the system setting or the header's toggle; IBM Plex type |
 | `site/theme.js` | Applies the theme chosen with the toggle before the first paint (an inline script would break the content security policy) |
 | `site/main.js` | Copy buttons on each command, the theme toggle, the Mac or Windows setup steps, and a "Matches this Mac" (or PC) mark on one download |
@@ -19,10 +20,17 @@ It has no build step and loads nothing from other sites.
 | `site/vercel.json` | Vercel settings: no framework, clean URLs, and a content security policy that allows only the site's own files |
 
 The page works without `main.js`. The chip comes from the browser's architecture hint (Chrome and
-Edge) or from a graphics renderer named `Apple M…`; nothing is taken to mean Intel except the hint.
+Edge) or from a graphics renderer named `Apple M...`; nothing is taken to mean Intel except the hint.
 A Windows visitor gets the Windows download marked and the Windows steps; a phone or a Linux
 visitor gets a note instead. The setup steps carry `data-os="mac"` or `"win"`, and a switch above
 them changes which show; without `main.js`, both do.
+
+Bob Shell's step adds IBM's npm package, `@ibm/bob`, from the public registry
+(`--registry=https://registry.npmjs.org/`) for when IBM's installer fails. Help says to add the same
+option when npm answers `E401` or `E403`: a machine set to a private mirror, or one sending an old
+login. The coding CLIs' commands name Claude Code and OpenCode in `--allow-scripts`, since npm 11
+skips a package's install script unless it is allowed, and theirs copies the native program into
+place; help gives the commands that run it afterwards.
 
 The page follows the look of bob.ibm.com under its own name and mark: IBM Plex type, dark first,
 pill buttons with a blue-to-violet gradient, a centred hero over an illustration of the team, and
@@ -36,15 +44,16 @@ since the content security policy allows nothing else.
 Each button links to
 `https://github.com/dogepandaCodes/bob-orchestrator/releases/latest/download/<file>`, which serves the
 file of that name from the newest published release. The names are the ones
-`electron-builder.yml` gives the installers, `Orchestrator-arm64.dmg` and `Orchestrator-x64.dmg`,
-so the page never changes for a new version. Until a release is published, the buttons lead to
+`electron-builder.yml` gives the installers, `Orchestrator-arm64.dmg`, `Orchestrator-x64.dmg` and
+`Orchestrator-Setup-x64.exe`, so the page never changes for a new version. Until a release is published, the buttons lead to
 GitHub's 404 page.
 
-To publish one, build the installers, then create a release with both files attached:
+To publish one, build the installers, then create a release with all three files attached:
 
 ```sh
-npm run desktop:mac
-gh release create v1.0.0 release/Orchestrator-arm64.dmg release/Orchestrator-x64.dmg --title "Orchestrator 1.0.0"
+npm run desktop:mac && npm run desktop:win
+gh release create v1.1.0 release/Orchestrator-arm64.dmg release/Orchestrator-x64.dmg \
+  release/Orchestrator-Setup-x64.exe --title "Orchestrator 1.1.0"
 ```
 
 A draft or a pre-release is not "latest". Raise `version` in `package.json` before each build.

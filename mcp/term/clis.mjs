@@ -29,9 +29,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const SERVER_SCRIPT = join(HERE, "..", "server.mjs");
 
 export const CLIS = {
-  claude: { name: "Claude Code", bin: "claude", install: "npm install -g @anthropic-ai/claude-code", auth: ["ica", "login"], agentKey: "claude-code" },
+  claude: { name: "Claude Code", bin: "claude", install: "npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code", auth: ["ica", "login"], agentKey: "claude-code" },
   codex: { name: "Codex", bin: "codex", install: "npm install -g @openai/codex", auth: ["ica", "login"], agentKey: "codex" },
-  opencode: { name: "OpenCode", bin: "opencode", install: "npm install -g opencode-ai", auth: ["ica"], agentKey: "opencode" },
+  opencode: { name: "OpenCode", bin: "opencode", install: "npm install -g opencode-ai --allow-scripts=opencode-ai", auth: ["ica"], agentKey: "opencode" },
 };
 
 export const onPath = (bin) => which(bin) !== null;

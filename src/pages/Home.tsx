@@ -501,7 +501,7 @@ function DevToggle({ hacker, provider, dark, onOpen }: { hacker: Hacker; provide
   const why = !s
     ? "Checking dev mode…"
     : !any
-      ? "Dev mode runs a coding CLI, and none is installed: npm install -g @anthropic-ai/claude-code"
+      ? "Dev mode runs a coding CLI, and none is installed: npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code"
       : "Turn on dev mode: the orchestrator's own CLI and its Bob team, each in a terminal pane";
   return (
     <button

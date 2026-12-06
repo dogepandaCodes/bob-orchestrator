@@ -15,7 +15,8 @@ only way to act. The user's own CLI configuration is not edited.
 | `codex` | `codex` | ICA key or own account | `codex` |
 | `opencode` | `opencode` | ICA key only | `opencode` |
 
-A CLI counts as installed when its program exists in a `PATH` folder.
+A CLI counts as installed when its program is in a `PATH` folder, even the placeholder npm 11 leaves
+when it skips Claude Code's or OpenCode's install script (`--allow-scripts` in their commands allows it).
 
 ## How each starts
 

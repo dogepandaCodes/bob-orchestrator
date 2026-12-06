@@ -780,6 +780,11 @@ export function Bob({
                   ? `powershell -ep Bypass "iwr https://bob.ibm.com/download/bobshell.ps1 -OutFile $env:TMP\\bob.ps1; &$env:TMP\\bob.ps1"`
                   : `curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash`}
               </Code>
+              <span className="block mt-2">
+                If the installer fails, install IBM's package from npm instead. The public registry option also gets past an npm
+                that answers E401 or E403 because it is set to a private mirror.
+              </span>
+              <Code>{`npm install -g @ibm/bob --registry=https://registry.npmjs.org/`}</Code>
             </Step>
 
             <Step n={2} title="Give it an API key" done={bob?.keySet}>

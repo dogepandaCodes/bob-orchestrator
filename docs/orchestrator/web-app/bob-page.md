@@ -21,12 +21,17 @@ checks again whenever the window regains focus.
 
 Recent repos, a button that opens the native folder dialog, and a path field. Each row is tagged
 `git` or `no git - read-only`; rows other than the current one have a Use button. See
-[repositories, selection](../repositories/selection.md).
+[repositories, selection](../repositories/selection.md). On a [remote host](../remote/overview.md),
+**Choose folder...** opens a folder browser in the page instead: one folder's subfolders at a time,
+git checkouts marked, a path field, and **Use** for the folder open (never the home folder or a
+drive's root). The page's subtitle, the picker and the setup steps then name the host, and the
+key step says to export it in the host's shell profile and reconnect.
 
 ## Setup steps
 
 Four steps: install Bob Shell (the page shows the installer command, PowerShell's in the app on
-Windows, and says it needs Node 24 or newer), set `BOB_API_KEY` in the user's own shell profile (a
+Windows, and says it needs Node 24 or newer; then, for when the installer fails or npm answers
+`E401` or `E403`, `npm install -g @ibm/bob` from the public registry), set `BOB_API_KEY` in the user's own shell profile (a
 user environment variable on Windows) and restart, accept Bob's license
 once in an interactive session, and ask about the code. Steps 1, 2 and 4 show a done mark; step 3
 has none. The page's text says only ICA-connected models call the tools.
