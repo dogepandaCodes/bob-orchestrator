@@ -1,5 +1,5 @@
-// The page works without this file: it adds copy buttons, and points out the download that matches
-// the visitor's Mac when the browser says which chip it has.
+// The page works without this file: it adds copy buttons, the header's light and dark toggle, and
+// points out the download that matches the visitor's Mac when the browser says which chip it has.
 
 function addCopyButtons() {
   for (const box of document.querySelectorAll(".cmd")) {
@@ -80,5 +80,26 @@ async function markDownload() {
   link.querySelector(".dl-match").hidden = false;
 }
 
+/** The header's toggle: the other theme from the one showing, remembered for the next visit (theme.js). */
+function themeToggle() {
+  const button = document.getElementById("theme");
+  const light = matchMedia("(prefers-color-scheme: light)");
+  const showing = () => document.documentElement.dataset.theme ?? (light.matches ? "light" : "dark");
+  const label = () => button.setAttribute("aria-label", `Switch to the ${showing() === "dark" ? "light" : "dark"} theme`);
+  button.addEventListener("click", () => {
+    const next = showing() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("theme", next);
+    } catch {
+      // Not remembered; it still switches.
+    }
+    label();
+  });
+  light.addEventListener("change", label);
+  label();
+}
+
 addCopyButtons();
+themeToggle();
 void markDownload();

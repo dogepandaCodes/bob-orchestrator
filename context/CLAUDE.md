@@ -1201,6 +1201,12 @@ Apple Developer ID, so it is ad-hoc signed (a downloaded copy opens through
 The website (Vercel, the user's own domain) is the download and setup page:
 `site/`, static, linking to the newest GitHub release's dmgs by their fixed names.
 
+**The download page takes bob.ibm.com's look, not its brand (2026-12-06).** Dark
+first with a toggle, IBM Plex (self-hosted under the OFL, since the page's CSP
+allows only its own files), gradient pills, rounded feature cards with the app
+drawn in HTML and SVG. The name and mark stay Orchestrator's; no IBM logo or
+mascot.
+
 ---
 
 ## Open items

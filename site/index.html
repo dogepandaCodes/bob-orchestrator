@@ -4,25 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orchestrator for Mac</title>
-  <meta name="description" content="Download Orchestrator for Mac and set it up: lead a team of Bob agents in your own repositories.">
-  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Download Orchestrator for Mac and set it up: lead a team of Bob agents in your own repositories, on this Mac or a remote machine.">
+  <meta name="color-scheme" content="dark light">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <!-- Before the first paint: the theme chosen with the header's toggle, if any. -->
+  <script src="theme.js"></script>
   <script src="main.js" defer></script>
 </head>
 <body>
   <header class="top">
-    <div class="wrap top-row">
-      <a class="brand" href="#download">
-        <img src="favicon.svg" alt="" width="26" height="26">
+    <div class="top-row">
+      <a class="brand" href="#download" aria-label="Orchestrator, to the download">
+        <img src="favicon.svg" alt="" width="28" height="28">
         <span>Orchestrator</span>
       </a>
-      <nav aria-label="Sections">
+      <nav class="nav" aria-label="Sections">
         <a href="#before">Setup</a>
         <a href="#install">Install</a>
+        <a href="#remote">Remote</a>
         <a href="#help">Help</a>
-        <a href="https://github.com/dogepandaCodes/bob-orchestrator">GitHub</a>
+        <a href="https://github.com/dogepandaCodes/bob-orchestrator">GitHub <span aria-hidden="true">↗</span></a>
       </nav>
+      <div class="top-actions">
+        <button class="round" id="theme" type="button" aria-label="Switch to the light theme">
+          <svg class="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7Z"/></svg>
+          <svg class="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+        </button>
+        <a class="pill grad small" href="#download">Download</a>
+      </div>
     </div>
   </header>
 
@@ -30,112 +42,265 @@
     <!-- Download links: GitHub Releases' "latest" address always serves the newest release's file of
          that name. The names come from electron-builder.yml (artifactName); test/site.test.mjs keeps
          the two in step. -->
-    <section class="hero wrap" id="download">
-      <div class="hero-copy">
-        <p class="eyebrow">For Mac</p>
-        <h1>Lead a team of Bob agents in your own repositories.</h1>
-        <p class="lede">
-          Ask about your code or ask for a change. Explorers read the code, an implementer makes the change in its
-          own git worktree, a reviewer checks it, and nothing reaches your files until you apply it.
-        </p>
+    <section class="hero" id="download">
+      <svg class="hero-art" viewBox="0 0 760 360" role="img" aria-labelledby="art-title">
+        <title id="art-title">A lead agent at the centre of four Bob roles: explorer, verifier, implementer and reviewer</title>
+        <defs>
+          <linearGradient id="g-brand" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" class="stop-blue"/>
+            <stop offset="1" class="stop-violet"/>
+          </linearGradient>
+          <linearGradient id="g-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" class="stop-panel"/>
+            <stop offset="1" class="stop-clear"/>
+          </linearGradient>
+        </defs>
+        <!-- Around the team: a terminal, a toggle, a review, a chart -->
+        <rect class="art-panel" x="36" y="22" width="232" height="132" rx="10"/>
+        <rect x="96" y="86" width="150" height="196" rx="20" fill="url(#g-fade)" stroke="url(#g-brand)" stroke-width="4"/>
+        <path class="art-prompt" d="M118 116l14 10-14 10M140 140h22" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <g class="art-lines">
+          <rect x="118" y="164" width="34" height="5" rx="2.5"/><rect x="118" y="178" width="70" height="5" rx="2.5"/><rect x="160" y="164" width="56" height="5" rx="2.5"/>
+          <rect x="118" y="192" width="22" height="5" rx="2.5"/><rect x="146" y="192" width="80" height="5" rx="2.5"/><rect x="118" y="206" width="54" height="5" rx="2.5"/>
+          <rect x="118" y="220" width="96" height="5" rx="2.5"/><rect x="118" y="234" width="40" height="5" rx="2.5"/>
+        </g>
+        <rect class="art-toggle" x="14" y="268" width="92" height="50" rx="25" fill="none" stroke-width="5"/>
+        <circle class="art-knob" cx="80" cy="293" r="17"/>
+        <circle class="art-pie" cx="660" cy="74" r="56"/>
+        <path d="M660 74V18a56 56 0 0 1 56 56Z" fill="url(#g-brand)"/>
+        <rect class="art-panel" x="520" y="148" width="168" height="56" rx="10"/>
+        <rect class="art-bar" x="540" y="166" width="128" height="5" rx="2.5"/><rect class="art-bar" x="600" y="182" width="68" height="5" rx="2.5"/>
+        <rect class="art-panel" x="520" y="214" width="168" height="56" rx="10"/>
+        <rect class="art-bar" x="540" y="232" width="128" height="5" rx="2.5"/><rect class="art-bar" x="540" y="248" width="70" height="5" rx="2.5"/>
+        <path class="art-wire" d="M604 320h52l46-50h40" fill="none" stroke-width="3"/>
+        <circle class="art-ring" cx="590" cy="320" r="15"/><circle class="art-ring" cx="656" cy="320" r="15"/>
+        <circle class="art-ring" cx="702" cy="270" r="15"/><circle class="art-ring" cx="742" cy="270" r="15"/>
+        <!-- The team -->
+        <g class="art-links" fill="none" stroke-width="3">
+          <path d="M380 180 300 104M380 180l80-76M380 180l-80 76M380 180l80 76"/>
+        </g>
+        <g class="art-role">
+          <circle cx="300" cy="104" r="30"/><circle cx="460" cy="104" r="30"/>
+          <circle cx="300" cy="256" r="30"/><circle cx="460" cy="256" r="30"/>
+        </g>
+        <g class="art-glyph" fill="none" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="296" cy="100" r="9"/><path d="m303 107 8 8"/>
+          <path d="m449 104 8 8 15-16"/>
+          <path d="m291 248-7 8 7 8M309 248l7 8-7 8"/>
+          <path d="M447 256c4-7 9-10 13-10s9 3 13 10c-4 7-9 10-13 10s-9-3-13-10Z"/><circle cx="460" cy="256" r="3.4"/>
+        </g>
+        <circle cx="380" cy="180" r="50" fill="url(#g-brand)"/>
+        <circle class="art-core" cx="380" cy="180" r="17"/>
+        <g class="art-label">
+          <text x="300" y="58" text-anchor="middle">Explorer</text>
+          <text x="460" y="58" text-anchor="middle">Verifier</text>
+          <text x="300" y="312" text-anchor="middle">Implementer</text>
+          <text x="460" y="312" text-anchor="middle">Reviewer</text>
+        </g>
+      </svg>
 
-        <div class="downloads">
-          <a class="dl" data-arch="arm64" href="https://github.com/dogepandaCodes/bob-orchestrator/releases/latest/download/Orchestrator-arm64.dmg">
-            <span class="dl-title">Download for Apple silicon</span>
-            <span class="dl-sub">M1 and later</span>
-            <span class="dl-match" hidden>Matches this Mac</span>
-          </a>
-          <a class="dl" data-arch="x64" href="https://github.com/dogepandaCodes/bob-orchestrator/releases/latest/download/Orchestrator-x64.dmg">
-            <span class="dl-title">Download for Intel</span>
-            <span class="dl-sub">Macs with an Intel processor</span>
-            <span class="dl-match" hidden>Matches this Mac</span>
-          </a>
+      <h1>Lead a team of Bob agents<br class="wide-only"> in your own repositories</h1>
+      <p class="lede">
+        Ask about your code or ask for a change. Explorers read the code, an implementer makes the change in its own git
+        worktree, a reviewer checks it, and nothing reaches your files until you apply it. On this Mac, or on a remote
+        machine over ssh.
+      </p>
+
+      <div class="downloads">
+        <a class="dl" data-arch="arm64" href="https://github.com/dogepandaCodes/bob-orchestrator/releases/latest/download/Orchestrator-arm64.dmg">
+          <span class="dl-title">Download for Apple silicon</span>
+          <span class="dl-sub">M1 and later</span>
+          <span class="dl-match" hidden>Matches this Mac</span>
+        </a>
+        <a class="dl" data-arch="x64" href="https://github.com/dogepandaCodes/bob-orchestrator/releases/latest/download/Orchestrator-x64.dmg">
+          <span class="dl-title">Download for Intel</span>
+          <span class="dl-sub">Macs with an Intel processor</span>
+          <span class="dl-match" hidden>Matches this Mac</span>
+        </a>
+      </div>
+
+      <p class="fine">
+        Free · macOS 13 Ventura or later · about 130 MB ·
+        <a href="https://github.com/dogepandaCodes/bob-orchestrator/releases">All versions</a>
+      </p>
+      <p class="fine">
+        Not sure which? Open the Apple menu, then About This Mac. <em>Chip: Apple M…</em> means Apple silicon;
+        <em>Processor: … Intel</em> means Intel.
+      </p>
+      <p class="note" id="not-mac" hidden></p>
+    </section>
+
+    <section class="features" aria-labelledby="features-title">
+      <h2 class="section-title" id="features-title">What your team does for you</h2>
+
+      <article class="feature">
+        <div class="feature-copy">
+          <h3>
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="11" r="4.5"/><path d="M4 26c0-4.4 3.6-8 8-8s8 3.6 8 8"/><circle cx="22.5" cy="9.5" r="3.5"/><path d="M21 17.5c4 0 7 3 7 7"/></svg>
+            Ask, and a team answers
+          </h3>
+          <p>
+            Ask in plain language. The model you connect through ICA leads the team: it splits your question, sends
+            explorers to read each part of the code at once, and has a verifier check what the next step depends on.
+            Every call shows in the chat as a trace you can open, with file and line.
+          </p>
         </div>
+        <div class="mock bleed" aria-hidden="true">
+          <div class="mock-bar"><span class="dots"><i></i><i></i><i></i></span><span class="mock-title">Orchestrator · Home</span></div>
+          <div class="mock-body">
+            <p class="m-q">Where do we validate payment amounts, and is a negative amount tested?</p>
+            <ul class="m-trace">
+              <li><span class="m-role">explorer</span><span class="m-what">src/payments/</span><span class="m-meta">3 tools · 14 s</span><span class="m-ok">✓</span></li>
+              <li><span class="m-role">explorer</span><span class="m-what">tests/payments/</span><span class="m-meta">2 tools · 9 s</span><span class="m-ok">✓</span></li>
+              <li><span class="m-role v">verifier</span><span class="m-what">2 claims checked</span><span class="m-meta">6 s</span><span class="m-ok">✓</span></li>
+            </ul>
+            <p class="m-a">Amounts are checked in <code>PaymentService.validate()</code> at <code>service.ts:42</code>, which rejects zero but lets a negative amount through. No test covers it; the nearest is <code>refund.test.ts:18</code>.</p>
+          </div>
+        </div>
+      </article>
 
-        <p class="fine">
-          Free · macOS 13 Ventura or later · about 130 MB ·
-          <a href="https://github.com/dogepandaCodes/bob-orchestrator/releases">All versions</a>
-        </p>
-        <p class="fine">
-          Not sure which? Open the Apple menu, then About This Mac. <em>Chip: Apple M…</em> means Apple silicon;
-          <em>Processor: … Intel</em> means Intel.
-        </p>
-        <p class="note" id="not-mac" hidden></p>
-      </div>
+      <article class="feature flip plain">
+        <div class="feature-copy">
+          <h3>
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><circle cx="9" cy="25" r="3"/><circle cx="23" cy="12" r="3"/><path d="M9 10v12M23 15c0 5-6 5-11.5 8.5"/></svg>
+            Changes wait for you
+          </h3>
+          <p>
+            The implementer makes each change in its own git worktree, and the reviewer critiques it until it passes.
+            Nothing touches your checkout until you apply it, and then only as uncommitted edits for you to read and commit.
+          </p>
+        </div>
+        <div class="mock framed" aria-hidden="true">
+          <div class="mock-bar"><span class="dots"><i></i><i></i><i></i></span><span class="mock-title">Bob · Changes</span></div>
+          <div class="mock-body">
+            <div class="m-change">
+              <span class="m-change-title">Reject negative payment amounts</span>
+              <span class="m-badge">reviewer approved</span>
+            </div>
+            <pre class="m-diff"><span class="d-h">@@ src/payments/service.ts:42 @@</span>
+<span class="d-del">-    if (amount === 0) {</span>
+<span class="d-add">+    if (!(amount > 0)) {</span>
+       throw new RangeError("amount must be positive");
+<span class="d-h">@@ tests/payments/validate.test.ts @@</span>
+<span class="d-add">+  it("rejects a negative amount", () =&gt; {</span>
+<span class="d-add">+    expect(() =&gt; validate(-5)).toThrow(RangeError);</span></pre>
+            <div class="m-actions"><span class="m-btn primary">Apply</span><span class="m-btn">Discard</span><span class="m-meta">2 files · +7 −1</span></div>
+          </div>
+        </div>
+      </article>
 
-      <figure class="team" aria-labelledby="team-title">
-        <figcaption id="team-title">What happens when you ask</figcaption>
-        <ol>
-          <li><span class="who">You</span><span>ask about the code, or for a change</span></li>
-          <li><span class="who role">Explorers</span><span>read the code, one part each, in parallel</span></li>
-          <li><span class="who role">Verifier</span><span>checks the findings the next step depends on</span></li>
-          <li><span class="who role">Implementer</span><span>makes the change in its own git worktree</span></li>
-          <li><span class="who role">Reviewer</span><span>critiques it until it's approved</span></li>
-          <li><span class="who">You</span><span>apply it, as uncommitted edits to review</span></li>
-        </ol>
-      </figure>
+      <article class="feature">
+        <div class="feature-copy">
+          <h3>
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="24" height="20" rx="3"/><path d="m10 13 4 3-4 3M16 20h6"/></svg>
+            A terminal for every role
+          </h3>
+          <p>
+            Dev mode runs Claude Code, Codex or OpenCode as the team lead, with a live terminal for each Bob role beside it.
+            Watch the work happen, type to any agent, and pick up an earlier conversation where you left it.
+          </p>
+        </div>
+        <div class="mock bleed" aria-hidden="true">
+          <div class="mock-bar"><span class="dots"><i></i><i></i><i></i></span><span class="mock-title">Dev mode · Claude Code</span></div>
+          <div class="mock-body panes">
+            <div class="pane lead"><span class="pane-title">★ Orchestrator · team lead</span><span class="t">› fix the negative amount bug</span><span class="t dim">Sending an explorer to src/payments/ …</span><span class="t dim">Implementer is on it; reviewer next.</span></div>
+            <div class="pane"><span class="pane-title">Explorer</span><span class="t dim">read service.ts</span><span class="t dim">read validate.ts</span><span class="t ok">✓ done in 14 s</span></div>
+            <div class="pane"><span class="pane-title">Implementer</span><span class="t dim">edit service.ts</span><span class="t dim">add a test</span><span class="t ok">✓ tests pass</span></div>
+            <div class="pane"><span class="pane-title">Reviewer</span><span class="t dim">reading the diff…</span><span class="t ok">approve: 0 blockers</span></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="feature flip plain">
+        <div class="feature-copy">
+          <h3>
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8 4.5 15.5 12 23"/><path d="m20 11 7.5 7.5L20 26"/></svg>
+            Work on a remote machine
+          </h3>
+          <p>
+            Connect to a VM over ssh, the way your editor does: pick a host from your ssh config, and the repository, Bob
+            and the terminals run there while this window drives them. Your keys, agent and jump hosts work as they do in
+            Terminal.
+          </p>
+        </div>
+        <div class="mock framed remote" aria-hidden="true">
+          <div class="mock-bar"><span class="dots"><i></i><i></i><i></i></span><span class="mock-title">Orchestrator</span></div>
+          <div class="mock-body remote-body">
+            <div class="m-rail"><span></span><span></span><span></span><span class="m-remote">&lt;&gt;</span></div>
+            <div class="m-dialog">
+              <span class="m-dialog-title">Connected to dev-vm</span>
+              <dl>
+                <dt>System</dt><dd>Linux x86_64</dd>
+                <dt>Node.js</dt><dd>v22.15.0</dd>
+                <dt>Bob Shell</dt><dd>Installed</dd>
+                <dt>Terminals</dt><dd>Ready for dev mode</dd>
+              </dl>
+              <div class="m-actions"><span class="m-btn">Disconnect</span><span class="m-btn primary">Done</span></div>
+            </div>
+          </div>
+        </div>
+      </article>
     </section>
 
-    <div class="wrap">
-    <section class="features" aria-label="What it does">
-      <div>
-        <h2>Chat</h2>
-        <p>Ask in plain language. Models connected through ICA lead the Bob team, and each call shows in the chat as a trace you can open.</p>
-      </div>
-      <div>
-        <h2>Dev mode</h2>
-        <p>Run Claude Code, Codex or OpenCode as the team lead, with a terminal for each Bob role, inside the app.</p>
-      </div>
-      <div>
-        <h2>Your files stay yours</h2>
-        <p>Every change waits in its own worktree until you apply it, then lands as uncommitted edits for you to review and commit.</p>
-      </div>
+    <section class="flow" aria-labelledby="team-title">
+      <h2 class="section-title" id="team-title">What happens when you ask</h2>
+      <ol class="flow-list">
+        <li><span class="node you"></span><span class="who">You</span><span>ask about the code, or for a change</span></li>
+        <li><span class="node"></span><span class="who">Explorers</span><span>read the code, one part each, in parallel</span></li>
+        <li><span class="node"></span><span class="who">Verifier</span><span>checks the findings the next step depends on</span></li>
+        <li><span class="node"></span><span class="who">Implementer</span><span>makes the change in its own git worktree</span></li>
+        <li><span class="node"></span><span class="who">Reviewer</span><span>critiques it until it's approved</span></li>
+        <li><span class="node you"></span><span class="who">You</span><span>apply it, as uncommitted edits to review</span></li>
+      </ol>
     </section>
-    </div>
 
-    <div class="steps wrap">
+    <div class="steps">
+      <h2 class="section-title">Set it up in three steps</h2>
+
       <section id="before" class="step">
-        <p class="step-n">Step 1</p>
-        <h2>Before you install</h2>
+        <p class="step-n"><span>1</span> Before you install</p>
+        <h2>Install the tools it drives</h2>
         <p>Orchestrator drives tools you install yourself. Set these up once, in Terminal.</p>
 
-        <div class="tool">
-          <h3>git</h3>
-          <p>Every change runs in its own git worktree. If <code>git --version</code> prints a version, you already have it.</p>
-          <div class="cmd"><code>xcode-select --install</code></div>
-        </div>
+        <div class="tools">
+          <div class="tool">
+            <h3>git</h3>
+            <p>Every change runs in its own git worktree. If <code>git --version</code> prints a version, you already have it.</p>
+            <div class="cmd"><code>xcode-select --install</code></div>
+          </div>
 
-        <div class="tool">
-          <h3>Node.js 22.15 or newer</h3>
-          <p>Bob Shell needs it. Get it from <a href="https://nodejs.org">nodejs.org</a>, or with Homebrew:</p>
-          <div class="cmd"><code>brew install node</code></div>
-        </div>
+          <div class="tool">
+            <h3>Node.js 22.15 or newer</h3>
+            <p>Bob Shell needs it. Get it from <a href="https://nodejs.org">nodejs.org</a>, or with Homebrew:</p>
+            <div class="cmd"><code>brew install node</code></div>
+          </div>
 
-        <div class="tool">
-          <h3>Bob Shell</h3>
-          <p>It runs the agents. IBM's installer puts <code>bob</code> on your PATH:</p>
-          <div class="cmd"><code>curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash</code></div>
-          <p>Create an <strong>Inference</strong> key at <a href="https://bob.ibm.com">bob.ibm.com</a> and add it to <code>~/.zshrc</code>.
-            Keep it in your own shell profile; never paste it into the app or a chat.</p>
-          <div class="cmd"><code>export BOB_API_KEY="your-key"</code></div>
-          <p>Then open Bob once and accept IBM's license. Orchestrator runs Bob without a screen, so it can't show it for you.</p>
-          <div class="cmd"><code>bob chat</code></div>
-        </div>
+          <div class="tool wide">
+            <h3>Bob Shell</h3>
+            <p>It runs the agents. IBM's installer puts <code>bob</code> on your PATH:</p>
+            <div class="cmd"><code>curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash</code></div>
+            <p>Create an <strong>Inference</strong> key at <a href="https://bob.ibm.com">bob.ibm.com</a> and add it to <code>~/.zshrc</code>.
+              Keep it in your own shell profile; never paste it into the app or a chat.</p>
+            <div class="cmd"><code>export BOB_API_KEY="your-key"</code></div>
+            <p>Then open Bob once and accept IBM's license. Orchestrator runs Bob without a screen, so it can't show it for you.</p>
+            <div class="cmd"><code>bob chat</code></div>
+          </div>
 
-        <div class="tool optional">
-          <h3>A coding CLI <span class="tag">for dev mode only</span></h3>
-          <p>Chat works without one. Each signs in with an ICA key you add in the app; Claude Code and Codex can use your own account instead.</p>
-          <dl class="clis">
-            <dt>Claude Code</dt><dd><div class="cmd"><code>npm install -g @anthropic-ai/claude-code</code></div></dd>
-            <dt>Codex</dt><dd><div class="cmd"><code>npm install -g @openai/codex</code></div></dd>
-            <dt>OpenCode</dt><dd><div class="cmd"><code>npm install -g opencode-ai</code></div></dd>
-          </dl>
+          <div class="tool wide optional">
+            <h3>A coding CLI <span class="tag">for dev mode only</span></h3>
+            <p>Chat works without one. Each signs in with an ICA key you add in the app; Claude Code and Codex can use your own account instead.</p>
+            <dl class="clis">
+              <dt>Claude Code</dt><dd><div class="cmd"><code>npm install -g @anthropic-ai/claude-code</code></div></dd>
+              <dt>Codex</dt><dd><div class="cmd"><code>npm install -g @openai/codex</code></div></dd>
+              <dt>OpenCode</dt><dd><div class="cmd"><code>npm install -g opencode-ai</code></div></dd>
+            </dl>
+          </div>
         </div>
       </section>
 
       <section id="install" class="step">
-        <p class="step-n">Step 2</p>
-        <h2>Install</h2>
+        <p class="step-n"><span>2</span> Install</p>
+        <h2>Open it the first time</h2>
         <ol class="numbered">
           <li><a href="#download">Download the .dmg for your Mac</a>, open it, and drag <strong>Orchestrator</strong> into Applications.</li>
           <li>Open Orchestrator from Applications. macOS says it can't verify the app: close the message, and don't move the app to the Bin.</li>
@@ -159,12 +324,13 @@
       </section>
 
       <section id="first-run" class="step">
-        <p class="step-n">Step 3</p>
-        <h2>First run</h2>
+        <p class="step-n"><span>3</span> First run</p>
+        <h2>Sign in and ask</h2>
         <ol class="numbered">
           <li><strong>It checks your tools.</strong> If git, Bob or a coding CLI is missing, a dialog says which. Install it, then quit
             Orchestrator with ⌘Q and open it again.</li>
-          <li><strong>Sign in.</strong> Enter your email, then the 6-digit code it sends you. The first sign-in creates your account.</li>
+          <li><strong>Sign in.</strong> Enter your email, then the 6-digit code it sends you, or continue with GitHub or Google in your
+            browser, where your passkey and saved passwords work. The first sign-in creates your account.</li>
           <li><strong>Connect a model.</strong> On the Dashboard, click <strong>Connect via ICA</strong> and add your ICA key. ICA models
             lead the Bob team; a direct Claude, ChatGPT or Gemini key can chat but doesn't call the team yet.</li>
           <li><strong>Choose a project.</strong> On the Bob page, pick your repository's folder. A git repository gets the whole team; a
@@ -173,8 +339,25 @@
         </ol>
       </section>
 
+      <section id="remote" class="step">
+        <p class="step-n"><span>+</span> Optional</p>
+        <h2>Work on a remote machine</h2>
+        <p>Click the <strong>&lt;&gt;</strong> button at the bottom of the app's sidebar and pick a host from your ssh config, or type
+          <code>user@host</code>. Questions ssh would ask in Terminal (a password, a key's passphrase, a new host's key) appear in the
+          app. The first connect copies Orchestrator's server, about 300 KB, into <code>~/.orchestrator</code> on the host.</p>
+        <p>On the remote machine, in your own ssh session, set up:</p>
+        <ul class="plain-list">
+          <li><strong>Node.js 22.15 or newer</strong>, git, and <strong>Bob Shell</strong>, with <code>BOB_API_KEY</code> exported in its
+            shell profile (<code>~/.bashrc</code> or <code>~/.zshrc</code>). Run <code>bob chat</code> there once to accept the license.</li>
+          <li>For dev mode on Linux, a compiler to build its terminals once: <code>sudo apt install build-essential python3</code> on Debian
+            or Ubuntu, <code>sudo dnf install gcc-c++ make python3</code> on RHEL or Fedora. Chat and the Bob page work without it.</li>
+        </ul>
+        <p>Your sign-in and the chat's model keys stay on your Mac. Disconnecting leaves dev mode's terminals running on the host, so a
+          reconnect picks them up.</p>
+      </section>
+
       <section id="help" class="step">
-        <p class="step-n">Help</p>
+        <p class="step-n"><span>?</span> Help</p>
         <h2>If something goes wrong</h2>
 
         <details>
@@ -202,6 +385,13 @@
         </details>
 
         <details>
+          <summary>Connecting to a remote machine fails</summary>
+          <p>The app says why, and <strong>Show ssh's output</strong> has the details. First check that <code>ssh your-host</code> works
+            in Terminal: Orchestrator uses the same ssh, config and keys. The host also needs Node.js 22.15 or newer on the PATH its
+            login shell sets, and must allow forwarding a socket over ssh (<code>AllowStreamLocalForwarding</code>, on by default).</p>
+        </details>
+
+        <details>
           <summary>Reporting a problem</summary>
           <p><a href="https://github.com/dogepandaCodes/bob-orchestrator/issues">Open an issue on GitHub</a> and attach the app's log,
             <code>~/Library/Logs/Orchestrator/main.log</code>. This opens its folder:</p>
@@ -224,9 +414,28 @@
   </main>
 
   <footer class="foot">
-    <div class="wrap foot-row">
-      <span class="brand small"><img src="favicon.svg" alt="" width="18" height="18"> Orchestrator</span>
-      <span>Mac only for now. <a href="https://github.com/dogepandaCodes/bob-orchestrator">Source on GitHub</a></span>
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <img src="favicon.svg" alt="" width="40" height="40">
+        <p>Orchestrator · Mac only for now.</p>
+      </div>
+      <div>
+        <h2>Orchestrator</h2>
+        <a href="#download">Download</a>
+        <a href="https://github.com/dogepandaCodes/bob-orchestrator/releases">All versions</a>
+        <a href="#before">Setup</a>
+        <a href="#remote">Remote machines</a>
+      </div>
+      <div>
+        <h2>Resources</h2>
+        <a href="https://github.com/dogepandaCodes/bob-orchestrator">Source on GitHub</a>
+        <a href="https://github.com/dogepandaCodes/bob-orchestrator/issues">Report a problem</a>
+        <a href="https://bob.ibm.com">Bob Shell</a>
+      </div>
+      <div>
+        <h2>Fonts</h2>
+        <a href="fonts/OFL.txt">IBM Plex, SIL Open Font License</a>
+      </div>
     </div>
   </footer>
 </body>
