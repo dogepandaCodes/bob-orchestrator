@@ -11,7 +11,7 @@ confirmation when signed in; its tooltip names the account.
 | Method | Offered | Flow |
 |---|---|---|
 | Email code | Always | Enter the address, get a 6-digit code (valid 1 hour), enter it; the first sign-in creates the account |
-| GitHub | When the project turns it on | The page leaves for GitHub and comes back to its own address signed in |
+| GitHub | When the project turns it on | The page leaves for GitHub and comes back to its own address signed in; in the desktop app, GitHub opens in the user's browser (below) |
 | Google | When the project turns it on | As GitHub |
 
 The page reads which providers are on from Supabase Auth's public settings. A new code can be
@@ -24,6 +24,27 @@ when the link is opened in the same browser; see [setup](setup.md). A refused OA
 | Email address not authorized | The project can only email its team until it has an email sender |
 | Sign-ups not allowed | New sign-ups are turned off |
 | Rate limited | Wait a minute (or Supabase's own wait, when it names one) |
+
+## GitHub and Google in the desktop app
+
+Inside the app's window a provider's page gets none of a browser's sign-in help: no passkeys or
+Touch ID, no saved passwords, no session already open, and Google refuses embedded windows. So the
+page (when its user agent names Electron) signs in through the user's own browser, with
+`mcp/web/signin.mjs` in the app's server:
+
+1. The page posts `/app-auth/start`; the server waits for one sign-in, up to 10 minutes.
+2. The page asks Supabase for the provider's address without leaving (`skipBrowserRedirect`), which
+   keeps the PKCE verifier in the window, and opens the address in the browser.
+3. The dialog says to finish in the browser, with **Open the sign-in page again** and **Cancel**.
+4. The provider sends the browser back to the same redirect URL as before. While a sign-in waits,
+   the server takes a page load carrying `code` (or `error`), sends the browser on to
+   `/app-auth/done` ("You're signed in. Go back to Orchestrator."), hands the code to the page waiting
+   on `/app-auth/wait`, and brings the app's window forward.
+5. The page trades the code for a session. Only the window's verifier can, so a code from anywhere
+   else signs nobody in.
+
+A newer start replaces one still waiting. The `/app-auth` routes pass the same local-only checks as
+the bridge.
 
 ## What needs an account
 

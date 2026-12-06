@@ -141,9 +141,91 @@ export async function verifyCode(email: string, code: string): Promise<void> {
   if (error) throw new Error(friendly(error));
 }
 
-/** Leaves the page for the provider, which sends the browser back here signed in. */
+/**
+ * The desktop app (desktop/main.mjs), whose window is Electron's. There the
+ * provider's page would get none of a browser's sign-in help (passkeys, Touch
+ * ID, saved passwords, a session already open), so it opens in the user's own
+ * browser instead.
+ */
+export const inDesktopApp = typeof navigator !== "undefined" && /\bElectron\//.test(navigator.userAgent);
+
+let browserSignIn: { ctl: AbortController; url: string } | null = null;
+
+/** Opens the waiting provider page in the browser again (the tab was closed, or went behind). */
+export function reopenBrowserSignIn(): void {
+  if (browserSignIn) window.open(browserSignIn.url, "_blank");
+}
+
+/** Stops waiting for the browser. */
+export function cancelBrowserSignIn(): void {
+  if (!browserSignIn) return;
+  browserSignIn.ctl.abort();
+  browserSignIn = null;
+  void fetch("/app-auth/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
+}
+
+/**
+ * Sign-in in the user's browser, for the desktop app: the app's server waits
+ * for the provider to send the browser back to it (mcp/web/signin.mjs) and
+ * hands the code to this page, which trades it for a session with the PKCE
+ * verifier only it holds. Resolves once signed in, or when cancelled.
+ */
+async function signInInBrowser(provider: "github" | "google"): Promise<void> {
+  const sb = supabase!;
+  cancelBrowserSignIn();
+  const started = await fetch("/app-auth/start", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => null);
+  if (!started?.ok) throw new Error("This copy of the app can't sign in through your browser. Use the emailed code instead.");
+  const { id } = (await started.json()) as { id: string };
+  const { data, error } = await sb.auth.signInWithOAuth({
+    provider,
+    options: { redirectTo: `${location.origin}${location.pathname}`, skipBrowserRedirect: true },
+  });
+  if (error) throw new Error(friendly(error));
+  const ctl = new AbortController();
+  browserSignIn = { ctl, url: data.url };
+  window.open(data.url, "_blank");
+  try {
+    for (;;) {
+      let res: Response;
+      try {
+        res = await fetch(`/app-auth/wait?id=${encodeURIComponent(id)}`, { signal: ctl.signal, cache: "no-store" });
+      } catch (e) {
+        if (ctl.signal.aborted) return;
+        throw new Error(`Lost touch with the app's server while waiting: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      const answer = (await res.json().catch(() => null)) as { code?: string; error?: string; description?: string; cancelled?: boolean; waiting?: boolean } | null;
+      if (!res.ok) throw new Error(answer?.error ?? `The app's server answered ${res.status}.`);
+      if (!answer || answer.cancelled) return;
+      if (answer.waiting) continue;
+      if (answer.code) {
+        const { error: exchange } = await sb.auth.exchangeCodeForSession(answer.code);
+        if (exchange) {
+          // No flow state: the code expired or was used. A verifier mismatch: a newer sign-in began meanwhile.
+          throw new Error(
+            /code verifier|code challenge/i.test(exchange.message)
+              ? "That sign-in was started again in the meantime. Use the newest browser tab, or try once more."
+              : /flow state/i.test(exchange.message)
+                ? "That sign-in expired or was already used. Try once more."
+                : friendly(exchange),
+          );
+        }
+        return;
+      }
+      throw new Error(answer.description || answer.error || "The provider didn't finish the sign-in.");
+    }
+  } finally {
+    if (browserSignIn?.ctl === ctl) browserSignIn = null;
+  }
+}
+
+/**
+ * Signs in with GitHub or Google. In a browser, the page leaves for the
+ * provider, which sends it back here signed in; in the desktop app, the
+ * provider opens in the user's browser and this resolves once signed in.
+ */
 export async function signInWith(provider: "github" | "google"): Promise<void> {
   if (!supabase) throw new Error("Sign-in isn't set up for this app yet.");
+  if (inDesktopApp) return signInInBrowser(provider);
   const { error } = await supabase.auth.signInWithOAuth({
     provider,
     options: { redirectTo: `${location.origin}${location.pathname}` },

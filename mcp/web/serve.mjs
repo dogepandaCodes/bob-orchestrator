@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApi } from "./api.mjs";
+import { createSignInHandoff } from "./signin.mjs";
 
 /**
  * The app's own server, for the built page (`vite build` → dist/): the desktop
@@ -97,13 +98,15 @@ function serveStatic(dist, req, res) {
 
 /**
  * Starts the server. `cwd`: the MCP server's working directory, its repository
- * until the user chooses one. → { url, port, openedDevMode(), close() };
+ * until the user chooses one. `onSignIn()`: the browser came back from a
+ * GitHub or Google sign-in (signin.mjs). → { url, port, openedDevMode(), close() };
  * rejects with the listen error (EADDRINUSE: the port is taken).
  */
-export function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", dist = DIST, cwd, log = () => {} } = {}) {
+export function startServer({ port = DEFAULT_PORT, host = "127.0.0.1", dist = DIST, cwd, log = () => {}, onSignIn } = {}) {
   const api = createApi({ cwd, log });
+  const signIn = createSignInHandoff({ onDone: onSignIn });
   const server = createServer((req, res) => {
-    if (!api.handle(req, res)) serveStatic(dist, req, res);
+    if (!signIn.handle(req, res) && !api.handle(req, res)) serveStatic(dist, req, res);
   });
   server.on("upgrade", (req, socket, head) => {
     if (!api.upgrade(req, socket, head)) socket.destroy();

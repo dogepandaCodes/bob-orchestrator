@@ -37,8 +37,9 @@ program started in a terminal never inherits it.
 
 - `contextIsolation`, `sandbox`, no Node in the page.
 - A link that opens a new window goes to the user's browser.
-- The window itself stays on the app, except for the sign-in's own pages: `*.supabase.co`,
-  `github.com` and `accounts.google.com` over https. Anything else opens in the browser.
+- The window itself stays on the app; anything else opens in the browser. GitHub and Google
+  sign-in open there too, and come back through the app's server (see
+  [sign-in](../accounts/sign-in.md)), which then brings the window forward.
 - Closing the window quits the app. Quitting retires the MCP server, and closes a dev-mode
   session only if this app opened it: the terminal host is shared by every copy on the machine.
 - The log is `~/Library/Logs/Orchestrator/main.log`.
@@ -69,8 +70,10 @@ reported as damaged with no way past it, which is why the build signs it ad hoc.
 - No icon: the app shows Electron's default.
 - No updates: a new version is a new download.
 - Windows is not built; dev mode's terminal host uses a Unix socket.
-- Sign-in with GitHub or Google returns to `http://localhost:8444`, which the Supabase project must
-  list as a redirect URL; emailed codes need nothing extra.
+- Sign-in with GitHub or Google returns the browser to `http://localhost:8444`, which the Supabase
+  project must list as a redirect URL; emailed codes need nothing extra.
+- Closing the app's server with a page connected waits out the 4 s limit on quitting: `server.close`
+  does not finish while the window is open.
 - The app and a checkout's dev server on the same machine share `~/.orchestrator` and one
   terminal host.
 

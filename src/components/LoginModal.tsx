@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from "react";
-import { sendCode, signInWith, verifyCode, type AuthState } from "../lib/auth";
+import { cancelBrowserSignIn, inDesktopApp, reopenBrowserSignIn, sendCode, signInWith, verifyCode, type AuthState } from "../lib/auth";
 
 // Sign-in dialog: GitHub and Google when the project has turned them on, and
 // always an emailed code. Signing in closes it (the App watches the session).
@@ -105,12 +105,18 @@ export function LoginModal({
     setBusy(provider);
     setError(null);
     try {
-      await signInWith(provider); // the page leaves for the provider
+      // In a browser the page leaves for the provider. In the app, the provider opens in the user's
+      // browser and this returns once signed in (the dialog then closes) or cancelled.
+      await signInWith(provider);
+      if (inDesktopApp) setBusy(null);
     } catch (e) {
       setError(message(e));
       setBusy(null);
     }
   }
+
+  // Closing the dialog stops waiting for the browser.
+  useEffect(() => () => cancelBrowserSignIn(), []);
 
   const oauthButtons = [
     auth.providers.github && { id: "github" as const, label: "Continue with GitHub", icon: <GitHubIcon /> },
@@ -143,6 +149,30 @@ export function LoginModal({
               Add <span className="mono">VITE_SUPABASE_URL</span> and <span className="mono">VITE_SUPABASE_PUBLISHABLE_KEY</span> to{" "}
               <span className="mono">.env.local</span>, then reload. The steps are in <span className="mono">supabase/README.md</span>.
             </p>
+          </>
+        ) : inDesktopApp && (busy === "github" || busy === "google") ? (
+          <>
+            <h2 id="login-title" className="text-[18px] font-semibold" style={{ color: "var(--fg)" }}>Finish in your browser</h2>
+            <p className="text-[12.5px] mt-2 leading-relaxed" style={{ color: "var(--muted)" }}>
+              Sign in with {busy === "github" ? "GitHub" : "Google"} in the browser tab that just opened. Your passkey, Touch ID and saved
+              passwords work there. This window carries on by itself once you're done.
+            </p>
+            <div className="flex flex-col gap-2.5 mt-6">
+              <button onClick={reopenBrowserSignIn} className={buttonClass} style={buttonStyle}>
+                {busy === "github" ? <GitHubIcon /> : <GoogleIcon />}
+                Open the sign-in page again
+              </button>
+              <button
+                onClick={() => {
+                  cancelBrowserSignIn();
+                  setBusy(null);
+                }}
+                className="text-[12px] hover:underline mt-1"
+                style={{ color: "var(--muted)" }}
+              >
+                Cancel
+              </button>
+            </div>
           </>
         ) : step === "start" ? (
           <>

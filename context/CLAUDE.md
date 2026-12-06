@@ -1201,6 +1201,13 @@ Apple Developer ID, so it is ad-hoc signed (a downloaded copy opens through
 The website (Vercel, the user's own domain) is the download and setup page:
 `site/`, static, linking to the newest GitHub release's dmgs by their fixed names.
 
+**GitHub and Google sign-in in the user's browser (2026-12-06).** In Electron's
+window the provider page had no passkeys, Touch ID or saved passwords, and
+Google refuses embedded windows. The desktop app now opens the provider in the
+default browser, the browser returns to the same `localhost:8444` redirect URL
+as before (no Supabase change), and the app's server hands the code to the
+waiting window, which alone holds the PKCE verifier (`mcp/web/signin.mjs`).
+
 **The download page takes bob.ibm.com's look, not its brand (2026-12-06).** Dark
 first with a toggle, IBM Plex (self-hosted under the OFL, since the page's CSP
 allows only its own files), gradient pills, rounded feature cards with the app

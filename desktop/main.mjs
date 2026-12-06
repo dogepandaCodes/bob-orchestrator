@@ -16,8 +16,6 @@ const PORT = Number(process.env.ORCHESTRATOR_PORT) || 8444;
 // The newest release's page: its notes carry the setup steps and a link to the download site, and
 // can be edited without a new build.
 const SETUP_URL = "https://github.com/dogepandaCodes/bob-orchestrator/releases/latest";
-// In-window navigation the sign-in needs: the Supabase project and the OAuth providers. Anything else opens in the browser.
-const SIGN_IN_HOSTS = [/\.supabase\.co$/, /^github\.com$/, /^accounts\.google\.com$/];
 
 let logFile = null;
 const log = (line) => {
@@ -180,7 +178,8 @@ function openWindow(url) {
     external(target);
     return { action: "deny" };
   });
-  // The window itself stays on the app, bar the sign-in's own pages.
+  // The window itself stays on the app. GitHub and Google sign-in open in the user's browser too
+  // (mcp/web/signin.mjs), where passkeys, Touch ID and saved passwords work.
   win.webContents.on("will-navigate", (event, target) => {
     let u;
     try {
@@ -189,11 +188,19 @@ function openWindow(url) {
       return event.preventDefault();
     }
     if (u.origin === origin) return;
-    if (u.protocol === "https:" && SIGN_IN_HOSTS.some((h) => h.test(u.hostname))) return;
     event.preventDefault();
     external(target);
   });
   void win.loadURL(url);
+}
+
+/** Back from the browser after a sign-in: the app's window comes to the front. */
+function bringForward() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  app.focus({ steal: true });
+  win.focus();
 }
 
 /* ------------------------------------------------------------------- start */
@@ -225,7 +232,7 @@ if (!app.requestSingleInstanceLock()) {
 
     const { startServer } = await import("../mcp/web/serve.mjs");
     try {
-      server = await startServer({ port: PORT, cwd: start, log });
+      server = await startServer({ port: PORT, cwd: start, log, onSignIn: bringForward });
     } catch (e) {
       log(`server did not start: ${e.message}`);
       await dialog.showMessageBox({
