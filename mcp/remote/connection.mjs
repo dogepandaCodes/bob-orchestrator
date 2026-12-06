@@ -40,6 +40,9 @@ import { parseDestination, sshHosts } from "./sshconfig.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ASKPASS = join(HERE, "askpass.mjs");
 const MIN_NODE = [22, 15];
+// The agent starts on 22.15, but Bob Shell needs 24, so that is what to install. nvm's default is
+// what a new login shell (and so the agent) gets; `nvm install` alone changes only the current one.
+const NODE_ADVICE = "Install Node.js 24 or newer there, which Bob Shell needs (with nvm: nvm install 24, then nvm alias default 24), then connect again.";
 const MARK = "__ORCH__ ";
 const RECENT_MAX = 8;
 // A path that may sit inside a double-quoted remote command: no quote, backslash, $, backtick or !.
@@ -334,10 +337,10 @@ export function createRemote({ log = () => {}, home = process.env.ORCHESTRATOR_H
     if (!info.os) throw Object.assign(new Error(`Couldn't look around on ${c.host}.`), { detail: tail(probe.stderr || probe.stdout) });
     if (!/^(Linux|Darwin)$/.test(info.os)) throw new Error(`${c.host} runs ${info.os}; Orchestrator works on Linux and macOS hosts.`);
     if (!info.node) {
-      throw new Error(`${c.host} has no Node.js. Install Node.js ${MIN_NODE.join(".")} or newer there (for example with nvm: nvm install 22), then connect again.`);
+      throw new Error(`${c.host} has no Node.js. ${NODE_ADVICE}`);
     }
     if (!nodeIsRecent(info.nodeVersion)) {
-      throw new Error(`${c.host} has Node.js ${info.nodeVersion || "of an unknown version"}; Orchestrator needs ${MIN_NODE.join(".")} or newer. Install a newer one there (for example with nvm: nvm install 22), then connect again.`);
+      throw new Error(`${c.host} has Node.js ${info.nodeVersion || "of an unknown version"}; Orchestrator needs ${MIN_NODE.join(".")} or newer. ${NODE_ADVICE}`);
     }
     if (!SAFE_PATH.test(info.node)) throw new Error(`Node.js on ${c.host} is at a path Orchestrator can't start safely: ${info.node}`);
     if (!info.tar) throw new Error(`${c.host} has no tar, which copying the server needs.`);
