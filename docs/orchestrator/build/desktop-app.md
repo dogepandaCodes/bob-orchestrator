@@ -55,8 +55,7 @@ program started in a terminal never inherits it.
 | Output | `release/Orchestrator-arm64.dmg` (Apple silicon), `release/Orchestrator-x64.dmg` (Intel), `release/Orchestrator-Setup-x64.exe` (Windows); no version in the names |
 | Contents | `package.json`, `desktop/main.mjs`, `dist/`, `mcp/` and the runtime dependencies; never `mcp/*.local.json` |
 | `afterPack` | `desktop/build/after-pack.cjs`: keeps node-pty's builds for the Mac only on the Mac app and none on Windows, removes its Windows console helpers, then signs the Mac app. A platform's own `files` list would replace the common one, not add to it |
-| Icon | `desktop/build/icon.icns` and `icon.ico`, made from `icon-source.png` by `make-icons.cjs` (`npx electron desktop/build/make-icons.cjs [app\|installer]`): the art on a white rounded tile, at Apple's icon grid for the Mac, fuller for Windows |
-| Installer icon | IBM Bob's hard-hat mark (`installer-source.svg`, from bob.ibm.com, light colours) on the same tiles: `installer.icns` is the .dmg's volume icon (`dmg.icon`), `installer.ico` the Setup.exe's (`nsis.installerIcon`, `installerHeaderIcon`); the app inside keeps its own |
+| Icon | `desktop/build/icon.icns` and `icon.ico`, made from `icon-source.png` by `make-icons.cjs` (`npx electron desktop/build/make-icons.cjs`): the art on a white rounded tile, at Apple's icon grid for the Mac, fuller for Windows |
 | `asar` | Off: the app starts its own scripts with its Node and runs node-pty's helper from disk |
 | `npmRebuild` | Off: node-pty's Node-API build loads in Electron's Node as is |
 | Signing | No Apple Developer ID; `desktop/build/adhoc-sign.cjs` gives the native files and then the Mac app an ad-hoc signature. No Windows code-signing certificate |

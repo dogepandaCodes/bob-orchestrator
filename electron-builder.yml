@@ -31,10 +31,8 @@ mac:
   target:
     - target: dmg
       arch: [arm64, x64]
-# The installers carry IBM Bob's hard-hat icon (desktop/build/make-icons.cjs); the app keeps its own.
 dmg:
   title: Orchestrator
-  icon: desktop/build/installer.icns
   artifactName: ${productName}-${arch}.${ext}
 # Windows: chat, the Bob page, changes and git; dev mode's terminals and remote machines are Mac only
 # for now (desktop/main.mjs), so after-pack.cjs leaves node-pty's native builds out. No code-signing
@@ -48,5 +46,3 @@ nsis:
   oneClick: true
   perMachine: false
   artifactName: ${productName}-Setup-${arch}.${ext}
-  installerIcon: desktop/build/installer.ico
-  installerHeaderIcon: desktop/build/installer.ico
