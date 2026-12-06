@@ -29,6 +29,20 @@ test("each download button names an installer the build makes", () => {
   }
 });
 
+test("the Windows button names the installer the build makes", () => {
+  const product = yamlValue("productName");
+  const nsis = builder.match(/^nsis:\n((?:[ \t]+.*\n?)+)/m)?.[1] ?? "";
+  const pattern = nsis.match(/artifactName:\s*(.+)/)?.[1].trim();
+  const win = builder.match(/^win:\n((?:[ \t]+.*\n?)+)/m)?.[1] ?? "";
+  assert.deepEqual(win.match(/arch:\s*\[([^\]]*)\]/)?.[1].split(",").map((a) => a.trim()), ["x64"]);
+  assert.ok(pattern, "electron-builder.yml names the Windows installer");
+  const file = pattern.replace("${productName}", product).replace("${arch}", "x64").replace("${ext}", "exe");
+  const link = html.match(/data-platform="win" href="([^"]+)"/)?.[1];
+  assert.ok(link, "no Windows download button");
+  assert.match(link, /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/latest\/download\//);
+  assert.equal(link.split("/").pop(), file);
+});
+
 test("the page's own files exist", () => {
   const local = [...html.matchAll(/(?:href|src)="([^"#:]+)"/g)].map((m) => m[1]);
   assert.ok(local.length >= 3, "expected the stylesheet, script and icon");

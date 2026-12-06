@@ -59,7 +59,7 @@ page work either way.
 
 | Tool | For |
 |---|---|
-| Node.js 22.15 or newer, on the login shell's PATH | The agent, the MCP server and Bob Shell |
+| Node.js 24 or newer, on the login shell's PATH | Bob Shell (24); the agent and the MCP server start on 22.15, which the probe checks |
 | git | Changes, in worktrees |
 | Bob Shell, with `BOB_API_KEY` exported in the shell profile and the license accepted once | Every role run |
 | A coding CLI | Dev mode |

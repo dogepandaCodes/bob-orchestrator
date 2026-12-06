@@ -16,6 +16,7 @@
 | `format` | `oxfmt` | Formatter |
 | `desktop` | `vite build`, then `electron .` with `ELECTRON_RUN_AS_NODE` removed | The [desktop app](desktop-app.md) from this checkout |
 | `desktop:mac` | `vite build`, then `electron-builder --mac` | The Mac installers in `release/` |
+| `desktop:win` | `vite build`, then `electron-builder --win` | The Windows installer in `release/` |
 
 ## Tool versions
 

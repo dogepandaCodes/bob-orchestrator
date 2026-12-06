@@ -1,6 +1,7 @@
 # Dev Mode Overview
 
 Dev mode, called hacker mode in the code and routes, runs the orchestrator as a real CLI in a terminal with a terminal per Bob role, all drawn in the page.
+It runs on macOS, and on a remote Linux or macOS host; on Windows the launcher says it is Mac only for now and the open is refused.
 
 - [workspace, launcher, agent keys](workspace.md) -- the switch, launcher, layout, stored keys and the page's terminals
 - [pane layout, grid, focus](pane-layout.md) -- the two layouts, enlarging, dragging and which pane gets the keyboard

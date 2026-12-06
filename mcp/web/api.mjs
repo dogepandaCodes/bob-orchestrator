@@ -85,11 +85,12 @@ const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`)
  * notes go. `dev`: the dev server's own extras, `stale()` and `restart()`.
  * `trusted(req)`: whether a request may use the bridge; by default only this
  * machine and this page (isLocalRequest). `remote`: connecting to other hosts
- * over ssh, on by default; false on a remote host itself.
+ * over ssh, on by default; false on a remote host itself, and on Windows, whose
+ * OpenSSH can't share one login between connections (ControlMaster).
  * → { handle(req, res), upgrade(req, socket, head), retire(), shutdown(), openedDevMode() };
  * handle and upgrade return whether the request was the bridge's.
  */
-export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScript = SERVER_SCRIPT, trusted = isLocalRequest, remote: withRemote = true } = {}) {
+export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScript = SERVER_SCRIPT, trusted = isLocalRequest, remote: withRemote = process.platform !== "win32" } = {}) {
   // An object here stands in for the connection (the tests).
   const remote = withRemote === true ? createRemote({ log }) : withRemote || null;
   let conn = null;

@@ -1,5 +1,5 @@
-// The page works without this file: it adds copy buttons, the header's light and dark toggle, and
-// points out the download that matches the visitor's Mac when the browser says which chip it has.
+// The page works without this file: it adds copy buttons, the header's light and dark toggle, the
+// Mac or Windows setup steps, and points out the download that matches the visitor's computer.
 
 function addCopyButtons() {
   for (const box of document.querySelectorAll(".cmd")) {
@@ -59,25 +59,41 @@ async function detectArch() {
 function platform() {
   const ua = navigator.userAgent;
   if (/iPhone|iPad|Android/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "mobile";
+  if (/Windows/.test(ua)) return "win";
   return /Macintosh|Mac OS X/.test(ua) ? "mac" : "other";
 }
+
+const match = (link) => {
+  if (!link) return;
+  link.classList.add("is-match");
+  link.querySelector(".dl-match").hidden = false;
+};
 
 async function markDownload() {
   const kind = platform();
   const note = document.getElementById("not-mac");
+  if (kind === "win") return match(document.querySelector('.dl[data-platform="win"]'));
   if (kind !== "mac") {
     note.textContent =
       kind === "mobile"
-        ? "Orchestrator runs on a Mac. Open this page on your Mac to download it."
-        : "Orchestrator runs on macOS only for now; there is no Windows or Linux version yet.";
+        ? "Orchestrator runs on a Mac or a Windows PC. Open this page on your computer to download it."
+        : "Orchestrator runs on macOS and Windows; there is no Linux version yet.";
     note.hidden = false;
     return;
   }
   const arch = await detectArch();
-  const link = arch && document.querySelector(`.dl[data-arch="${arch}"]`);
-  if (!link) return;
-  link.classList.add("is-match");
-  link.querySelector(".dl-match").hidden = false;
+  match(arch && document.querySelector(`.dl[data-arch="${arch}"]`));
+}
+
+/** The setup steps for the visitor's system, Mac or Windows, and the switch between them. */
+function osSwitch() {
+  const buttons = document.querySelectorAll(".os-switch button");
+  const show = (os) => {
+    document.documentElement.dataset.os = os;
+    for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.show === os));
+  };
+  for (const b of buttons) b.addEventListener("click", () => show(b.dataset.show));
+  show(platform() === "win" ? "win" : "mac");
 }
 
 /** The header's toggle: the other theme from the one showing, remembered for the next visit (theme.js). */
@@ -102,4 +118,5 @@ function themeToggle() {
 
 addCopyButtons();
 themeToggle();
+osSwitch();
 void markDownload();

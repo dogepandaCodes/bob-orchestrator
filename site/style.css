@@ -338,6 +338,19 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
 
 /* ----------------------------------------------------------------- steps */
 
+/* Mac or Windows instructions: main.js sets html[data-os] from the visitor's system and the switch.
+   Without it, both show. */
+html[data-os="mac"] [data-os="win"],
+html[data-os="win"] [data-os="mac"] { display: none; }
+.os-switch { display: none; width: fit-content; margin: -24px auto 40px; padding: 4px; border-radius: 999px; border: 1px solid var(--line-strong); gap: 4px; }
+html[data-os] .os-switch { display: flex; }
+.os-switch button {
+  font: 600 15px "IBM Plex Sans", sans-serif; cursor: pointer;
+  padding: 8px 22px; border-radius: 999px; border: 0;
+  color: var(--muted); background: transparent;
+}
+.os-switch button[aria-pressed="true"] { color: #fff; background: linear-gradient(100deg, var(--grad-a), var(--grad-b)); }
+
 .steps { max-width: 1040px; margin: 0 auto; padding: 96px 24px 40px; }
 .step {
   margin-bottom: 32px;

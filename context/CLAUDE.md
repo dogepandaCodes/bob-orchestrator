@@ -1233,6 +1233,21 @@ the user named it; credential-looking files stay out of a commit unless named.
 Pull requests go through `gh` when it is signed in, else a link to the
 filled-in form.
 
+**Windows, first without dev mode (2026-12-06).** The user asked for a Windows
+download. The app is the same Electron build, an NSIS installer for the current
+user (built on a Mac, no Wine), unsigned, so SmartScreen asks once. What ports
+cleanly runs: chat, the Bob page, changes, git, sign-in (`mcp/which.mjs` finds
+npm's .cmd shims and starts them through cmd.exe). Dev mode stays Mac only: its
+terminals need node-pty on a named pipe, and its CLIs take long multi-line
+arguments cmd.exe can't carry; remote machines too, as Windows' OpenSSH has no
+ControlMaster. Both say so rather than fail. Untested on Windows itself.
+
+**An app icon of the user's choosing (2026-12-06).** The user supplied the art
+(hard-hatted robots building with blocks); `desktop/build/make-icons.cjs` puts
+it on a rounded tile at Apple's icon grid and builds the .icns and .ico. Bob
+Shell now needs Node 24, so every "22.15" the user reads became 24; the agent's
+own probe still accepts 22.15.
+
 **The download page takes bob.ibm.com's look, not its brand (2026-12-06).** Dark
 first with a toggle, IBM Plex (self-hosted under the OFL, since the page's CSP
 allows only its own files), gradient pills, rounded feature cards with the app

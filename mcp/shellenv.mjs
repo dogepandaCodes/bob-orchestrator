@@ -42,8 +42,13 @@ export function loginShellEnv({ log = () => {} } = {}) {
   });
 }
 
-/** Takes on the login shell's environment: its PATH first, then what this process had, then the usual install places. */
+/**
+ * Takes on the login shell's environment: its PATH first, then what this
+ * process had, then the usual install places. Not on Windows, where a program
+ * started from the desktop already has the user's PATH and variables.
+ */
 export async function adoptShellEnv({ log } = {}) {
+  if (process.platform === "win32") return;
   const env = await loginShellEnv({ log });
   const before = process.env.PATH ?? "";
   Object.assign(process.env, env);

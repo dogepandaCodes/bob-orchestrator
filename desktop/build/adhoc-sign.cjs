@@ -1,4 +1,4 @@
-// electron-builder's afterPack hook: an ad-hoc signature for the Mac app, before the dmg is made.
+// An ad-hoc signature for the Mac app, before the dmg is made; after-pack.cjs calls it.
 //
 // Without an Apple Developer ID the app is unsigned, and building it changes Electron's own
 // bundle, which breaks the signature it came with. A downloaded app with a broken signature is

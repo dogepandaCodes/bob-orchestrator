@@ -25,8 +25,9 @@ Recent repos, a button that opens the native folder dialog, and a path field. Ea
 
 ## Setup steps
 
-Four steps: install Bob Shell (the page shows the installer command and says it needs Node 22.15
-or newer), set `BOB_API_KEY` in the user's own shell profile and restart, accept Bob's license
+Four steps: install Bob Shell (the page shows the installer command, PowerShell's in the app on
+Windows, and says it needs Node 24 or newer), set `BOB_API_KEY` in the user's own shell profile (a
+user environment variable on Windows) and restart, accept Bob's license
 once in an interactive session, and ask about the code. Steps 1, 2 and 4 show a done mark; step 3
 has none. The page's text says only ICA-connected models call the tools.
 

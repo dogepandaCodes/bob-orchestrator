@@ -55,6 +55,7 @@ export default function HackerLaunch({
 }) {
   const { isExiting } = useModalPresence();
   const clis = hacker.status?.clis;
+  const unsupported = hacker.status?.unsupported ?? null;
   // The ICA server defaults to the one the chat already connects through.
   const stored = useMemo(() => loadAgentKeys(cachedKeys()), []);
   const [cli, setCli] = useState<HackerCliId>(() => {
@@ -120,7 +121,7 @@ export default function HackerLaunch({
     if (res.ok) onClose();
   };
 
-  const ready = Boolean(spec?.installed) && (kind === "login" ? own.length > 0 : Boolean(key && gateway));
+  const ready = !unsupported && Boolean(spec?.installed) && (kind === "login" ? own.length > 0 : Boolean(key && gateway));
   const opening = hacker.busy === "open";
   const field = "w-full rounded-lg px-2.5 py-1.5 text-[13px] outline-none mono";
   const fieldStyle = { background: "var(--surface)", border: "0.5px solid var(--border)", color: "var(--fg)" };
@@ -149,7 +150,9 @@ export default function HackerLaunch({
             {reason ? "Sign in to resume" : resume ? "Resume dev mode conversation" : "Start dev mode"}
           </h2>
           <p className="text-[13px] mt-1 leading-relaxed" style={{ color: "var(--muted)" }}>
-            {reason
+            {unsupported
+              ? unsupported
+              : reason
               ? reason
               : resume
                 ? `Reopens “${resume.summary?.title ?? resume.title ?? `${resume.cliName} · ${resume.repoName}`}” in ${resume.cliName}, in ${resume.repoName}.`
@@ -157,7 +160,7 @@ export default function HackerLaunch({
           </p>
         </div>
 
-        {!reason && (
+        {!reason && !unsupported && (
           <div className="flex flex-col gap-1.5">
             <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Orchestrator</span>
             <div className="grid grid-cols-3 gap-2">
@@ -184,7 +187,7 @@ export default function HackerLaunch({
           </div>
         )}
 
-        {spec && (
+        {spec && !unsupported && (
           <div className="flex flex-col gap-1.5">
             <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Sign in</span>
             <div className="inline-flex rounded-lg p-0.5 self-start" style={{ background: "var(--surface)", border: "0.5px solid var(--border)" }}>

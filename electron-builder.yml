@@ -1,6 +1,7 @@
 # The desktop app's package: `npm run desktop:mac` builds release/Orchestrator-arm64.dmg (Apple
-# silicon) and release/Orchestrator-x64.dmg (Intel). Names without a version, so a download page can
-# link to the latest release's files.
+# silicon) and release/Orchestrator-x64.dmg (Intel); `npm run desktop:win` builds
+# release/Orchestrator-Setup-x64.exe. Names without a version, so a download page can link to the
+# latest release's files. The icons are desktop/build/icon.icns and icon.ico (make-icons.cjs).
 # Unsigned by an Apple Developer ID: desktop/build/adhoc-sign.cjs gives it an ad-hoc signature,
 # so a downloaded copy opens through System Settings > Privacy & Security > Open Anyway.
 appId: app.orchestrator.desktop
@@ -16,14 +17,14 @@ files:
   # Settings an earlier version kept next to the code: this machine's, never shipped.
   - "!mcp/**/*.local.json*"
   - "!mcp/README.md"
-  # node-pty's builds for other systems.
-  - "!node_modules/node-pty/prebuilds/win32-*/**"
+  # node-pty's builds for Linux; desktop/build/after-pack.cjs removes those for the other system.
+  # (A platform's own `files` would replace this list, not add to it.)
   - "!node_modules/node-pty/prebuilds/linux-*/**"
 # Plain files, not an archive: the app starts its own scripts with its Node and runs node-pty's helper.
 asar: false
 # node-pty ships a Node-API build that Electron's Node loads as is.
 npmRebuild: false
-afterPack: desktop/build/adhoc-sign.cjs
+afterPack: desktop/build/after-pack.cjs
 mac:
   identity: null
   category: public.app-category.developer-tools
@@ -33,3 +34,15 @@ mac:
 dmg:
   title: Orchestrator
   artifactName: ${productName}-${arch}.${ext}
+# Windows: chat, the Bob page, changes and git; dev mode's terminals and remote machines are Mac only
+# for now (desktop/main.mjs), so after-pack.cjs leaves node-pty's native builds out. No code-signing
+# certificate, so SmartScreen asks on the first run ("More info", then "Run anyway").
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+# One click, for this user only: no administrator rights, nothing asked.
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: ${productName}-Setup-${arch}.${ext}

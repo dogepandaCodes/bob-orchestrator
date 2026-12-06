@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { adoptShellEnv } from "../mcp/shellenv.mjs";
+import { which } from "../mcp/which.mjs";
 
 /**
  * The desktop app: the same page and bridge as `pnpm dev`, in a window of its
@@ -30,8 +31,9 @@ const log = (line) => {
 
 /* ------------------------------------------------------ what must be here */
 
-const found = (cmd) =>
-  new Promise((done) => execFile("/bin/sh", ["-c", 'command -v "$1"', "sh", cmd], { env: process.env, timeout: 5_000 }, (error, stdout) => done(!error && String(stdout).trim() !== "")));
+const WIN = process.platform === "win32";
+// The PATH walked here, not a shell: there is none to ask on Windows, and it finds npm's .cmd shims there.
+const found = (cmd) => Promise.resolve(which(cmd) !== null);
 
 // git on a Mac without the command line tools is a stub that offers to install them.
 const gitWorks = () => new Promise((done) => execFile("git", ["--version"], { env: process.env, timeout: 15_000 }, (error) => done(!error)));
@@ -63,13 +65,26 @@ async function checkPrerequisites() {
   const [bob, git, claude, codex, opencode] = await Promise.all([found(bobCmd), gitWorks(), found("claude"), found("codex"), found("opencode")]);
   log(`found: bob=${bob} git=${git} claude=${claude} codex=${codex} opencode=${opencode}`);
   const missing = [];
-  if (!git) missing.push("git: every change runs in its own git worktree. Install Apple's command line tools: xcode-select --install");
-  if (!bob) missing.push(`Bob Shell (the \`${bobCmd}\` command): it runs the agents. Install it and sign in, or set BOB_API_KEY in your shell profile.`);
+  if (!git) {
+    missing.push(
+      WIN
+        ? "git: every change runs in its own git worktree. Install Git for Windows (winget install Git.Git), or from git-scm.com."
+        : "git: every change runs in its own git worktree. Install Apple's command line tools: xcode-select --install",
+    );
+  }
+  if (!bob) {
+    missing.push(
+      WIN
+        ? `Bob Shell (the \`${bobCmd}\` command): it runs the agents. Install it with IBM's PowerShell script, and set BOB_API_KEY as a user environment variable.`
+        : `Bob Shell (the \`${bobCmd}\` command): it runs the agents. Install it and sign in, or set BOB_API_KEY in your shell profile.`,
+    );
+  }
   const noCli = !claude && !codex && !opencode;
   const p = prefs();
-  if (!missing.length && (!noCli || p.data.skipCliNotice)) return;
+  // Dev mode is Mac only for now, so Windows never needs a coding CLI.
+  if (!missing.length && (!noCli || WIN || p.data.skipCliNotice)) return;
   const lines = [...missing];
-  if (noCli) lines.push("For dev mode, one of Claude Code, Codex or OpenCode. Chat works without them.");
+  if (noCli && !WIN) lines.push("For dev mode, one of Claude Code, Codex or OpenCode. Chat works without them.");
   const { response, checkboxChecked } = await dialog.showMessageBox({
     type: missing.length ? "warning" : "info",
     message: missing.length ? "Orchestrator needs a few things installed" : "Dev mode needs a coding CLI",

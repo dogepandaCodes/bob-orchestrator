@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { progress } from "./progress.mjs";
+import { command, killTree, which } from "./which.mjs";
 
 /**
  * Bob is a CLI, not an MCP server — this leg is process invocation (Bob Shell's
@@ -32,12 +33,8 @@ export const boundary = (edit, skills) => [
 export function bobAvailable() {
   const bin = process.env.BOB_BIN;
   if (bin) return existsSync(bin);
-  // Walk PATH rather than shelling out — a subprocess here is both slower and,
-  // with shell:true, a documented injection footgun.
-  for (const dir of (process.env.PATH || "").split(":")) {
-    if (dir && existsSync(join(dir, "bob"))) return true;
-  }
-  return false;
+  // Walk PATH rather than shelling out: a subprocess here is slower. On Windows it finds npm's bob.cmd.
+  return which("bob") !== null;
 }
 
 /** Bob Shell reads its key from the environment and fails fast without one. */
@@ -47,7 +44,8 @@ let version = null;
 export function bobVersion() {
   if (version || !bobAvailable()) return Promise.resolve(version);
   return new Promise((done) => {
-    execFile(bobBin(), ["--version"], { timeout: 10_000 }, (err, stdout) => {
+    const run = command(bobBin(), ["--version"]);
+    execFile(run.file, run.args, { timeout: 10_000, ...run.options }, (err, stdout) => {
       if (!err) version = String(stdout).trim().split("\n")[0] || null;
       done(version);
     });
@@ -195,28 +193,26 @@ export async function runBob({ prompt, mode, workspace, edit = false, skills = f
         fn(value);
       };
 
-      const child = spawn(
-        bobBin(),
-        [
-          "run",
-          "--format", "json",
-          "--workspace", workspace,
-          "--mode", mode,
-          "--max-turns", String(maxTurns),
-          ...(resume ? ["--resume", resume] : []),
-          ...boundary(edit, skills),
-        ],
-        { cwd: workspace, stdio: ["pipe", "pipe", "pipe"] },
-      );
+      // On Windows, npm's bob.cmd starts through cmd.exe (which.mjs); the prompt goes on stdin either way.
+      const run = command(bobBin(), [
+        "run",
+        "--format", "json",
+        "--workspace", workspace,
+        "--mode", mode,
+        "--max-turns", String(maxTurns),
+        ...(resume ? ["--resume", resume] : []),
+        ...boundary(edit, skills),
+      ]);
+      const child = spawn(run.file, run.args, { cwd: workspace, stdio: ["pipe", "pipe", "pipe"], ...run.options });
       const onAbort = () => {
-        child.kill("SIGTERM");
+        killTree(child);
         settle(fail, abortError());
       };
       signal?.addEventListener("abort", onAbort, { once: true });
       // No timer unless a cap was set: a working run is never cut off by the clock.
       const timer = timeout
         ? setTimeout(() => {
-            child.kill("SIGTERM");
+            killTree(child);
             settle(fail, new Error(`Bob did not answer within ${timeout / 1000} s`));
           }, timeout)
         : null;

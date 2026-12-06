@@ -683,6 +683,8 @@ export function Bob({
   const [pending, setPending] = useState<SecurityLevel | null>(null);
   const [securityError, setSecurityError] = useState<string | null>(null);
   const host = remoteHost(useRemote());
+  // The app on Windows (never with a remote host, which is Mac only): PowerShell's commands instead of a Unix shell's.
+  const onWindows = !host && /Windows/.test(navigator.userAgent);
 
   const link = linkOf(status, checking);
   const bob = status?.bob;
@@ -772,8 +774,12 @@ export function Bob({
           <div className="flex flex-col gap-5">
             <Step n={1} title="Install Bob Shell" done={bob?.installed}>
               IBM's installer puts <span className="mono">bob</span> on your PATH{host ? <> on <span className="mono">{host}</span></> : null}. It needs
-              Node 22.15 or newer.
-              <Code>{`curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash`}</Code>
+              Node 24 or newer.
+              <Code>
+                {onWindows
+                  ? `powershell -ep Bypass "iwr https://bob.ibm.com/download/bobshell.ps1 -OutFile $env:TMP\\bob.ps1; &$env:TMP\\bob.ps1"`
+                  : `curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash`}
+              </Code>
             </Step>
 
             <Step n={2} title="Give it an API key" done={bob?.keySet}>
@@ -783,6 +789,12 @@ export function Bob({
                   <span className="mono">{host}</span> (<span className="mono">~/.bashrc</span> or <span className="mono">~/.zshrc</span>) in
                   your own ssh session — never paste it here. Reconnect afterwards so Orchestrator there inherits it.
                 </>
+              ) : onWindows ? (
+                <>
+                  Create an <span className="font-medium">Inference</span> key at bob.ibm.com, then save it as your user's environment
+                  variable in your own PowerShell window — never paste it here. Close Orchestrator and open it again afterwards so it
+                  inherits it.
+                </>
               ) : (
                 <>
                   Create an <span className="font-medium">Inference</span> key at bob.ibm.com, then add it to{" "}
@@ -790,7 +802,7 @@ export function Bob({
                   server and Claude Code afterwards so both inherit it.
                 </>
               )}
-              <Code>{`export BOB_API_KEY="…"`}</Code>
+              <Code>{onWindows ? `[System.Environment]::SetEnvironmentVariable('BOB_API_KEY', '…', 'User')` : `export BOB_API_KEY="…"`}</Code>
             </Step>
 
             <Step n={3} title="Accept the license once">

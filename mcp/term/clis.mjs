@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { leadBrief } from "../playbook.mjs";
 import { claudeTranscript } from "../devsessions.mjs";
 import { modelLabel } from "./modelInfo.mjs";
+import { which } from "../which.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SERVER_SCRIPT = join(HERE, "..", "server.mjs");
@@ -33,7 +34,7 @@ export const CLIS = {
   opencode: { name: "OpenCode", bin: "opencode", install: "npm install -g opencode-ai", auth: ["ica"], agentKey: "opencode" },
 };
 
-export const onPath = (bin) => (process.env.PATH || "").split(":").some((dir) => dir && existsSync(join(dir, bin)));
+export const onPath = (bin) => which(bin) !== null;
 
 export const installedClis = () =>
   Object.fromEntries(Object.entries(CLIS).map(([id, c]) => [id, { ...c, installed: onPath(c.bin) }]));

@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { repoTop } from "./changes.mjs";
@@ -59,6 +59,10 @@ const NEVER = [
   "/private/etc",
   "/dev",
   "/Applications",
+  // Windows: the system, installed programs, and the user's application data.
+  ...(platform() === "win32"
+    ? [process.env.SystemRoot, process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.ProgramData, join(HOME, "AppData")].filter(Boolean)
+    : []),
 ];
 
 const refuse = (message) => Object.assign(new Error(message), { code: -32602 });
@@ -77,7 +81,7 @@ export function checkRepo(input) {
     throw refuse(`${raw} doesn't exist.`);
   }
   if (!statSync(path).isDirectory()) throw refuse(`${display(path)} is a file, not a folder.`);
-  if (path === sep || path === HOME) {
+  if (parse(path).root === path || path === HOME) {
     throw refuse("That's a whole drive or your home folder. Choose the project's own folder.");
   }
   const blocked = NEVER.find((d) => path === d || path.startsWith(d + sep));

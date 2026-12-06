@@ -8,7 +8,16 @@ import { ensureHost, hostHealth, hostRequest, pipeUpgrade } from "./client.mjs";
  */
 export { pipeUpgrade };
 
+/** Why dev mode can't run on this system, or null. Its terminals use node-pty and a Unix socket, built for macOS and Linux so far. */
+export const devModeUnsupported = () =>
+  process.platform === "win32" ? "Dev mode runs on macOS for now. Chat, the Bob page, changes and git work on Windows." : null;
+
 export async function hackerStatus() {
+  const unsupported = devModeUnsupported();
+  if (unsupported) {
+    const clis = Object.fromEntries(Object.entries(installedClis()).map(([id, c]) => [id, { name: c.name, installed: c.installed, install: c.install, auth: c.auth, agentKey: c.agentKey, own: [], icaEfforts: [] }]));
+    return { clis, session: { open: false }, unsupported };
+  }
   const clis = Object.fromEntries(
     Object.entries(installedClis()).map(([id, c]) => [
       id,
@@ -34,6 +43,7 @@ export async function hackerStatus() {
 export async function openHacker(repo, { cli, auth, appearance, resume }) {
   // On a remote host where node-pty couldn't be built (mcp/remote/agent.mjs): say what to install, rather than time out starting the host.
   if (process.env.ORCHESTRATOR_PTY_MISSING) throw Object.assign(new Error(process.env.ORCHESTRATOR_PTY_MISSING), { status: 400 });
+  if (devModeUnsupported()) throw Object.assign(new Error(devModeUnsupported()), { status: 400 });
   await ensureHost();
   // An ICA key is checked first, with a one-token request per model it lists.
   return hostRequest("POST", "/session/open", { repo, cli, auth, appearance, resume }, { timeout: 120_000 });

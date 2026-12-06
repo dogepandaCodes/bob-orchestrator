@@ -386,7 +386,7 @@ Bob Shell (`bob`, 2.0.5 at the time of writing) is found on `PATH`, or at
 stays useful and testable before Bob is set up.
 
 Setup: install with `curl -fsSL https://bob.ibm.com/download/bobshell.sh | bash`
-(Node 22.15+), create an **Inference** key at bob.ibm.com and export it as
+(Node 24+), create an **Inference** key at bob.ibm.com and export it as
 `BOB_API_KEY`, then run `bob chat` once to accept IBM's license — a headless
 run cannot show it.
 

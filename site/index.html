@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Orchestrator for Mac</title>
-  <meta name="description" content="Download Orchestrator for Mac and set it up: lead a team of Bob agents in your own repositories, on this Mac or a remote machine.">
+  <title>Orchestrator for Mac and Windows</title>
+  <meta name="description" content="Download Orchestrator for Mac or Windows and set it up: lead a team of Bob agents in your own repositories.">
   <meta name="color-scheme" content="dark light">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -40,8 +40,8 @@
 
   <main>
     <!-- Download links: GitHub Releases' "latest" address always serves the newest release's file of
-         that name. The names come from electron-builder.yml (artifactName); test/site.test.mjs keeps
-         the two in step. -->
+         that name. The names come from electron-builder.yml (the dmg's and the nsis installer's
+         artifactName); test/site.test.mjs keeps the two in step. -->
     <section class="hero" id="download">
       <svg class="hero-art" viewBox="0 0 760 360" role="img" aria-labelledby="art-title">
         <title id="art-title">A lead agent at the centre of four Bob roles: explorer, verifier, implementer and reviewer</title>
@@ -102,8 +102,8 @@
       <h1>Lead a team of Bob agents<br class="wide-only"> in your own repositories</h1>
       <p class="lede">
         Ask about your code or ask for a change. Explorers read the code, an implementer makes the change in its own git
-        worktree, a reviewer checks it, and nothing reaches your files until you apply it. On this Mac, or on a remote
-        machine over ssh.
+        worktree, a reviewer checks it, and nothing reaches your files until you apply it. For Mac and Windows; from a
+        Mac, on a remote machine over ssh too.
       </p>
 
       <div class="downloads">
@@ -113,19 +113,24 @@
           <span class="dl-match" hidden>Matches this Mac</span>
         </a>
         <a class="dl" data-arch="x64" href="https://github.com/dogepandaCodes/bob-orchestrator/releases/latest/download/Orchestrator-x64.dmg">
-          <span class="dl-title">Download for Intel</span>
+          <span class="dl-title">Download for Intel Mac</span>
           <span class="dl-sub">Macs with an Intel processor</span>
           <span class="dl-match" hidden>Matches this Mac</span>
+        </a>
+        <a class="dl" data-platform="win" href="https://github.com/dogepandaCodes/bob-orchestrator/releases/latest/download/Orchestrator-Setup-x64.exe">
+          <span class="dl-title">Download for Windows</span>
+          <span class="dl-sub">Windows 10 and 11, 64-bit</span>
+          <span class="dl-match" hidden>Matches this PC</span>
         </a>
       </div>
 
       <p class="fine">
-        Free · macOS 13 Ventura or later · about 130 MB ·
+        Free · macOS 13 Ventura or later, or Windows 10 or 11 · about 130 MB ·
         <a href="https://github.com/dogepandaCodes/bob-orchestrator/releases">All versions</a>
       </p>
       <p class="fine">
-        Not sure which? Open the Apple menu, then About This Mac. <em>Chip: Apple M…</em> means Apple silicon;
-        <em>Processor: … Intel</em> means Intel.
+        Which Mac? Open the Apple menu, then About This Mac. <em>Chip: Apple M…</em> means Apple silicon;
+        <em>Processor: … Intel</em> means Intel. On Windows, dev mode and remote machines aren't available yet.
       </p>
       <p class="note" id="not-mac" hidden></p>
     </section>
@@ -231,7 +236,7 @@
               <span class="m-dialog-title">Connected to dev-vm</span>
               <dl>
                 <dt>System</dt><dd>Linux x86_64</dd>
-                <dt>Node.js</dt><dd>v22.15.0</dd>
+                <dt>Node.js</dt><dd>v24.11.0</dd>
                 <dt>Bob Shell</dt><dd>Installed</dd>
                 <dt>Terminals</dt><dd>Ready for dev mode</dd>
               </dl>
@@ -256,13 +261,18 @@
 
     <div class="steps">
       <h2 class="section-title">Set it up in three steps</h2>
+      <div class="os-switch" role="group" aria-label="Instructions for">
+        <button type="button" data-show="mac" aria-pressed="true">Mac</button>
+        <button type="button" data-show="win" aria-pressed="false">Windows</button>
+      </div>
 
       <section id="before" class="step">
         <p class="step-n"><span>1</span> Before you install</p>
         <h2>Install the tools it drives</h2>
-        <p>Orchestrator drives tools you install yourself. Set these up once, in Terminal.</p>
+        <p data-os="mac">Orchestrator drives tools you install yourself. Set these up once, in Terminal.</p>
+        <p data-os="win">Orchestrator drives tools you install yourself. Set these up once, in PowerShell.</p>
 
-        <div class="tools">
+        <div class="tools" data-os="mac">
           <div class="tool">
             <h3>git</h3>
             <p>Every change runs in its own git worktree. If <code>git --version</code> prints a version, you already have it.</p>
@@ -270,7 +280,7 @@
           </div>
 
           <div class="tool">
-            <h3>Node.js 22.15 or newer</h3>
+            <h3>Node.js 24 or newer</h3>
             <p>Bob Shell needs it. Get it from <a href="https://nodejs.org">nodejs.org</a>, or with Homebrew:</p>
             <div class="cmd"><code>brew install node</code></div>
           </div>
@@ -296,27 +306,68 @@
             </dl>
           </div>
         </div>
+
+        <div class="tools" data-os="win">
+          <div class="tool">
+            <h3>git</h3>
+            <p>Every change runs in its own git worktree. Git for Windows, with winget or from <a href="https://git-scm.com/download/win">git-scm.com</a>:</p>
+            <div class="cmd"><code>winget install --id Git.Git -e</code></div>
+          </div>
+
+          <div class="tool">
+            <h3>Node.js 24 or newer</h3>
+            <p>Bob Shell needs it. Get it from <a href="https://nodejs.org">nodejs.org</a>, or with winget:</p>
+            <div class="cmd"><code>winget install OpenJS.NodeJS.LTS</code></div>
+          </div>
+
+          <div class="tool wide">
+            <h3>Bob Shell</h3>
+            <p>It runs the agents. IBM's installer for Windows:</p>
+            <div class="cmd"><code>powershell -ep Bypass "iwr https://bob.ibm.com/download/bobshell.ps1 -OutFile $env:TMP\bob.ps1; &amp;$env:TMP\bob.ps1"</code></div>
+            <p>Create an <strong>Inference</strong> key at <a href="https://bob.ibm.com">bob.ibm.com</a> and save it as your user's environment
+              variable. Keep it there; never paste it into the app or a chat.</p>
+            <div class="cmd"><code>[System.Environment]::SetEnvironmentVariable('BOB_API_KEY', 'your-key', 'User')</code></div>
+            <p>Then open a new PowerShell window, open Bob once and accept IBM's license. Orchestrator runs Bob without a screen,
+              so it can't show it for you.</p>
+            <div class="cmd"><code>bob chat</code></div>
+          </div>
+
+          <div class="tool wide optional">
+            <h3>No coding CLI needed <span class="tag">for now</span></h3>
+            <p>Dev mode, which runs Claude Code, Codex or OpenCode as the team lead, is Mac only for now. Chat, the Bob page, changes
+              and git work on Windows.</p>
+          </div>
+        </div>
       </section>
 
       <section id="install" class="step">
         <p class="step-n"><span>2</span> Install</p>
         <h2>Open it the first time</h2>
-        <ol class="numbered">
+        <ol class="numbered" data-os="mac">
           <li><a href="#download">Download the .dmg for your Mac</a>, open it, and drag <strong>Orchestrator</strong> into Applications.</li>
           <li>Open Orchestrator from Applications. macOS says it can't verify the app: close the message, and don't move the app to the Bin.</li>
           <li>Open <strong>System Settings › Privacy &amp; Security</strong>, scroll down to Security, and click <strong>Open Anyway</strong> next to
             “Orchestrator was blocked”. Confirm with your password or Touch ID, then click <strong>Open</strong>.</li>
         </ol>
-        <p>macOS asks only the first time, and again after each new download. On macOS 13 or 14 you can instead
+        <p data-os="mac">macOS asks only the first time, and again after each new download. On macOS 13 or 14 you can instead
           Control-click the app in Applications, choose <strong>Open</strong>, then <strong>Open</strong> again.</p>
+
+        <ol class="numbered" data-os="win">
+          <li><a href="#download">Download the installer</a>. If your browser says it isn't commonly downloaded, choose <strong>Keep</strong>.</li>
+          <li>Open <strong>Orchestrator-Setup-x64.exe</strong>. Windows says “Windows protected your PC”: click <strong>More info</strong>,
+            then <strong>Run anyway</strong>.</li>
+          <li>It installs for you alone, with no administrator rights, adds Orchestrator to the Start menu, and opens it.</li>
+        </ol>
 
         <aside class="callout">
           <h3>Why the warning?</h3>
-          <p>Orchestrator isn't signed with a paid Apple Developer ID, so macOS can't check who made it. Its source is public
+          <p data-os="mac">Orchestrator isn't signed with a paid Apple Developer ID, so macOS can't check who made it. Its source is public
             <a href="https://github.com/dogepandaCodes/bob-orchestrator">on GitHub</a>.</p>
+          <p data-os="win">Orchestrator isn't signed with a paid code-signing certificate, so SmartScreen can't vouch for it. Its source is
+            public <a href="https://github.com/dogepandaCodes/bob-orchestrator">on GitHub</a>.</p>
         </aside>
 
-        <details>
+        <details data-os="mac">
           <summary>Prefer Terminal?</summary>
           <p>This clears the download mark, so macOS opens the app without asking:</p>
           <div class="cmd"><code>xattr -dr com.apple.quarantine /Applications/Orchestrator.app</code></div>
@@ -328,7 +379,7 @@
         <h2>Sign in and ask</h2>
         <ol class="numbered">
           <li><strong>It checks your tools.</strong> If git, Bob or a coding CLI is missing, a dialog says which. Install it, then quit
-            Orchestrator with ⌘Q and open it again.</li>
+            Orchestrator (⌘Q on a Mac, or close its window on Windows) and open it again.</li>
           <li><strong>Sign in.</strong> Enter your email, then the 6-digit code it sends you, or continue with GitHub or Google in your
             browser, where your passkey and saved passwords work. The first sign-in creates your account.</li>
           <li><strong>Connect a model.</strong> On the Dashboard, click <strong>Connect via ICA</strong> and add your ICA key. ICA models
@@ -340,14 +391,14 @@
       </section>
 
       <section id="remote" class="step">
-        <p class="step-n"><span>+</span> Optional</p>
+        <p class="step-n"><span>+</span> Optional · Mac</p>
         <h2>Work on a remote machine</h2>
         <p>Click the <strong>&lt;&gt;</strong> button at the bottom of the app's sidebar and pick a host from your ssh config, or type
           <code>user@host</code>. Questions ssh would ask in Terminal (a password, a key's passphrase, a new host's key) appear in the
           app. The first connect copies Orchestrator's server, about 300 KB, into <code>~/.orchestrator</code> on the host.</p>
         <p>On the remote machine, in your own ssh session, set up:</p>
         <ul class="plain-list">
-          <li><strong>Node.js 22.15 or newer</strong>, git, and <strong>Bob Shell</strong>, with <code>BOB_API_KEY</code> exported in its
+          <li><strong>Node.js 24 or newer</strong>, git, and <strong>Bob Shell</strong>, with <code>BOB_API_KEY</code> exported in its
             shell profile (<code>~/.bashrc</code> or <code>~/.zshrc</code>). Run <code>bob chat</code> there once to accept the license.</li>
           <li>For dev mode on Linux, a compiler to build its terminals once: <code>sudo apt install build-essential python3</code> on Debian
             or Ubuntu, <code>sudo dnf install gcc-c++ make python3</code> on RHEL or Fedora. Chat and the Bob page work without it.</li>
@@ -368,14 +419,17 @@
 
         <details>
           <summary>It says Bob or git is missing, but I installed it</summary>
-          <p>Orchestrator takes your PATH, and variables such as <code>BOB_API_KEY</code>, from your login shell. Check that
+          <p>On a Mac, Orchestrator takes your PATH, and variables such as <code>BOB_API_KEY</code>, from your login shell. Check that
             <code>bob --version</code> works in a new Terminal window, then quit Orchestrator with ⌘Q and open it again.</p>
+          <p>On Windows, a program sees a new PATH or environment variable only once it is started again. Check that
+            <code>bob --version</code> works in a new PowerShell window, then close Orchestrator and open it again.</p>
         </details>
 
         <details>
           <summary>“Orchestrator couldn't start”</summary>
           <p>Another program is usually using port 8444. This shows which one; quit it and open Orchestrator again:</p>
-          <div class="cmd"><code>lsof -nP -iTCP:8444 -sTCP:LISTEN</code></div>
+          <div class="cmd" data-os="mac"><code>lsof -nP -iTCP:8444 -sTCP:LISTEN</code></div>
+          <div class="cmd" data-os="win"><code>netstat -ano | findstr :8444</code></div>
         </details>
 
         <details>
@@ -387,27 +441,31 @@
         <details>
           <summary>Connecting to a remote machine fails</summary>
           <p>The app says why, and <strong>Show ssh's output</strong> has the details. First check that <code>ssh your-host</code> works
-            in Terminal: Orchestrator uses the same ssh, config and keys. The host also needs Node.js 22.15 or newer on the PATH its
+            in Terminal: Orchestrator uses the same ssh, config and keys. The host also needs Node.js 24 or newer (Bob Shell needs it) on the PATH its
             login shell sets, and must allow forwarding a socket over ssh (<code>AllowStreamLocalForwarding</code>, on by default).</p>
         </details>
 
         <details>
           <summary>Reporting a problem</summary>
           <p><a href="https://github.com/dogepandaCodes/bob-orchestrator/issues">Open an issue on GitHub</a> and attach the app's log,
-            <code>~/Library/Logs/Orchestrator/main.log</code>. This opens its folder:</p>
-          <div class="cmd"><code>open ~/Library/Logs/Orchestrator</code></div>
+            <code>main.log</code>. This opens its folder:</p>
+          <div class="cmd" data-os="mac"><code>open ~/Library/Logs/Orchestrator</code></div>
+          <div class="cmd" data-os="win"><code>explorer "$env:APPDATA\Orchestrator\logs"</code></div>
         </details>
 
         <details>
           <summary>Updating</summary>
-          <p>There are no automatic updates yet. Download the new version and replace the app in Applications; your settings
-            are kept.</p>
+          <p>There are no automatic updates yet. Download the new version and replace the app in Applications, or run the new
+            installer on Windows; your settings are kept.</p>
         </details>
 
         <details>
           <summary>Uninstalling</summary>
-          <p>Drag Orchestrator from Applications to the Bin. To remove its settings, log and Bob roles too:</p>
-          <div class="cmd"><code>rm -rf ~/Library/Application\ Support/Orchestrator ~/Library/Logs/Orchestrator ~/.orchestrator ~/.bob/plugins/orchestrator</code></div>
+          <p data-os="mac">Drag Orchestrator from Applications to the Bin. To remove its settings, log and Bob roles too:</p>
+          <div class="cmd" data-os="mac"><code>rm -rf ~/Library/Application\ Support/Orchestrator ~/Library/Logs/Orchestrator ~/.orchestrator ~/.bob/plugins/orchestrator</code></div>
+          <p data-os="win">Open <strong>Settings › Apps › Installed apps</strong>, then Orchestrator's menu, then <strong>Uninstall</strong>. To
+            remove its settings, log and Bob roles too, in PowerShell:</p>
+          <div class="cmd" data-os="win"><code>Remove-Item -Recurse -Force "$env:APPDATA\Orchestrator", "$HOME\.orchestrator", "$HOME\.bob\plugins\orchestrator"</code></div>
         </details>
       </section>
     </div>
@@ -417,7 +475,7 @@
     <div class="foot-grid">
       <div class="foot-brand">
         <img src="favicon.svg" alt="" width="40" height="40">
-        <p>Orchestrator · Mac only for now.</p>
+        <p>Orchestrator · for Mac and Windows.</p>
       </div>
       <div>
         <h2>Orchestrator</h2>

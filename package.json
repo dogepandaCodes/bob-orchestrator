@@ -2,7 +2,7 @@
   "name": "figma-make-app",
   "productName": "Orchestrator",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Lead a team of Bob agents in your own repositories",
   "main": "desktop/main.mjs",
   "type": "module",
@@ -13,7 +13,8 @@
     "format": "oxfmt",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "desktop": "vite build && env -u ELECTRON_RUN_AS_NODE electron .",
-    "desktop:mac": "vite build && electron-builder --mac"
+    "desktop:mac": "vite build && electron-builder --mac",
+    "desktop:win": "vite build && electron-builder --win"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.0",

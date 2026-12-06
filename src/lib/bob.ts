@@ -320,6 +320,8 @@ export type HackerAuth =
 export interface HackerStatus {
   clis: Record<HackerCliId, HackerCli>;
   session: TermSession;
+  /** Why dev mode can't run on this system (Windows, for now); absent where it can. */
+  unsupported?: string;
 }
 
 export type HackerActResult = { ok: true } | { ok: false; error: string };

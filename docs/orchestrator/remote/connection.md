@@ -6,7 +6,8 @@
 `mcp/remote/connection.mjs` holds one connection at a time for the bridge (`mcp/web/api.mjs`), in
 the dev server or the desktop app. It runs the system's own `ssh` (`ORCHESTRATOR_SSH` to name
 another), so `~/.ssh/config`, keys, the ssh agent, `ProxyJump` and `known_hosts` apply as they do
-in a terminal.
+in a terminal. Not on Windows, whose OpenSSH can't share one login between connections: there the
+bridge has no remote routes and the page no remote button.
 
 ## Steps
 

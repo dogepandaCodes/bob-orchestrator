@@ -1,5 +1,5 @@
 <!-- title: Desktop App -->
-<!-- keywords: desktop app, Electron, electron-builder, dmg, ad-hoc signature, Gatekeeper, ELECTRON_RUN_AS_NODE -->
+<!-- keywords: desktop app, Electron, electron-builder, dmg, Windows installer, app icon -->
 <!-- summary: The Mac app: what it runs, how it finds the user's tools, how it is packaged and opened. -->
 # Desktop App
 
@@ -42,19 +42,37 @@ program started in a terminal never inherits it.
   [sign-in](../accounts/sign-in.md)), which then brings the window forward.
 - Closing the window quits the app. Quitting retires the MCP server, and closes a dev-mode
   session only if this app opened it: the terminal host is shared by every copy on the machine.
-- The log is `~/Library/Logs/Orchestrator/main.log`.
+- The log is `~/Library/Logs/Orchestrator/main.log` (Windows: `%APPDATA%\Orchestrator\logs\main.log`).
+
+## On Windows
+
+The same app, built for Windows (x64), with what does not run there yet turned off:
+
+| Part | On Windows |
+|---|---|
+| Chat, the Bob page, changes, the git tools, sign-in | As on the Mac |
+| The user's environment | Taken as Windows gives it to a program started from the desktop; no login shell is read |
+| Tool check | git, and Bob (npm's `bob.cmd`), found on the PATH by their PATHEXT extensions; no coding CLI is asked for |
+| Bob runs | `bob.cmd` starts through `cmd.exe` with its arguments quoted; stopping one ends its process tree (`taskkill /T`) |
+| Dev mode | Off: the launcher says it is Mac only for now, and opening it is refused. Its terminals use node-pty and a Unix socket, and its CLIs take long multi-line arguments that `cmd.exe` can't pass |
+| Remote machines | Off: Windows' OpenSSH can't share one login between connections (`ControlMaster`), so the sidebar has no remote button |
+| Folder dialog | PowerShell's folder browser |
 
 ## Packaging
 
-`npm run desktop:mac` builds the page, then `electron-builder` reads `electron-builder.yml`:
+`npm run desktop:mac` and `npm run desktop:win` build the page, then `electron-builder` reads
+`electron-builder.yml`. Both build on a Mac; Windows' needs no Wine.
 
 | Setting | Value |
 |---|---|
-| Output | `release/Orchestrator-arm64.dmg` (Apple silicon), `release/Orchestrator-x64.dmg` (Intel); no version in the names |
-| Contents | `package.json`, `desktop/main.mjs`, `dist/`, `mcp/` and the runtime dependencies; never `mcp/*.local.json`, nor node-pty's Windows and Linux builds |
+| Output | `release/Orchestrator-arm64.dmg` (Apple silicon), `release/Orchestrator-x64.dmg` (Intel), `release/Orchestrator-Setup-x64.exe` (Windows); no version in the names |
+| Contents | `package.json`, `desktop/main.mjs`, `dist/`, `mcp/` and the runtime dependencies; never `mcp/*.local.json` |
+| `afterPack` | `desktop/build/after-pack.cjs`: keeps node-pty's builds for the Mac only on the Mac app and none on Windows, removes its Windows console helpers, then signs the Mac app. A platform's own `files` list would replace the common one, not add to it |
+| Icon | `desktop/build/icon.icns` and `icon.ico`, made from `icon-source.png` by `make-icons.cjs` (`npx electron desktop/build/make-icons.cjs`): the art on a white rounded tile, at Apple's icon grid for the Mac, fuller for Windows |
+| Windows installer | NSIS, one click, for the current user only: no administrator rights; a Start-menu entry |
 | `asar` | Off: the app starts its own scripts with its Node and runs node-pty's helper from disk |
 | `npmRebuild` | Off: node-pty's Node-API build loads in Electron's Node as is |
-| Signing | No Apple Developer ID; `desktop/build/adhoc-sign.cjs` (`afterPack`) gives the native files and then the app an ad-hoc signature |
+| Signing | No Apple Developer ID; `desktop/build/adhoc-sign.cjs` gives the native files and then the Mac app an ad-hoc signature. No Windows code-signing certificate |
 
 The page is built with the `.env.local` of the machine that builds it, so the installers carry that
 Supabase project's URL and publishable key.
@@ -65,11 +83,14 @@ macOS refuses a downloaded app with no Developer ID at first. On macOS 15 and la
 then **System Settings > Privacy & Security > Open Anyway**. An app whose signature is broken is
 reported as damaged with no way past it, which is why the build signs it ad hoc.
 
+On Windows, SmartScreen stops an unsigned installer the first time: **More info**, then **Run
+anyway**. A browser may first say the file isn't commonly downloaded: **Keep**.
+
 ## Known gaps
 
-- No icon: the app shows Electron's default.
 - No updates: a new version is a new download.
-- Windows is not built; dev mode's terminal host uses a Unix socket.
+- The Windows build is untested on Windows itself: it was built and inspected on a Mac.
+- Dev mode and remote machines are Mac only (remote hosts may be Linux or macOS).
 - Sign-in with GitHub or Google returns the browser to `http://localhost:8444`, which the Supabase
   project must list as a redirect URL; emailed codes need nothing extra.
 - Closing the app's server with a page connected waits out the 4 s limit on quitting: `server.close`

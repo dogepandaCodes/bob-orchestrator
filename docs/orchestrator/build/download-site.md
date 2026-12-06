@@ -13,14 +13,16 @@ It has no build step and loads nothing from other sites.
 | `site/index.html` | The page: the two download buttons, the tools to install first, the install and first-run steps, and help |
 | `site/style.css` | Its styles: dark first, light from the system setting or the header's toggle; IBM Plex type |
 | `site/theme.js` | Applies the theme chosen with the toggle before the first paint (an inline script would break the content security policy) |
-| `site/main.js` | Copy buttons on each command, the theme toggle, and a "Matches this Mac" mark on one download when the browser tells the chip |
+| `site/main.js` | Copy buttons on each command, the theme toggle, the Mac or Windows setup steps, and a "Matches this Mac" (or PC) mark on one download |
 | `site/fonts/` | IBM Plex Sans 400, 500, 600 and Plex Mono 400, Latin subsets as WOFF2, with their licence (`OFL.txt`) |
 | `site/favicon.svg` | The mark, also shown in the header |
 | `site/vercel.json` | Vercel settings: no framework, clean URLs, and a content security policy that allows only the site's own files |
 
 The page works without `main.js`. The chip comes from the browser's architecture hint (Chrome and
 Edge) or from a graphics renderer named `Apple M…`; nothing is taken to mean Intel except the hint.
-A visitor not on a Mac gets a note saying the app is Mac only.
+A Windows visitor gets the Windows download marked and the Windows steps; a phone or a Linux
+visitor gets a note instead. The setup steps carry `data-os="mac"` or `"win"`, and a switch above
+them changes which show; without `main.js`, both do.
 
 The page follows the look of bob.ibm.com under its own name and mark: IBM Plex type, dark first,
 pill buttons with a blue-to-violet gradient, a centred hero over an illustration of the team, and

@@ -300,7 +300,7 @@ export function RemoteModal({ state, onClose }: { state: RemoteState; onClose: (
                   </p>
                 )}
                 <p className="text-[11.5px] mt-4 leading-relaxed" style={quiet}>
-                  The host needs Node.js 22.15 or newer, git and Bob Shell. The first connect copies Orchestrator's server (about 300 KB) into ~/.orchestrator there.
+                  The host needs Node.js 24 or newer, git and Bob Shell. The first connect copies Orchestrator's server (about 300 KB) into ~/.orchestrator there.
                 </p>
               </>
             )}
