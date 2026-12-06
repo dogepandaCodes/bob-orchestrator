@@ -16,7 +16,7 @@ It has no build step and loads nothing from other sites.
 | `site/theme.js` | Applies the theme chosen with the toggle before the first paint (an inline script would break the content security policy) |
 | `site/main.js` | Copy buttons on each command, the theme toggle, the Mac or Windows setup steps, and a "Matches this Mac" (or PC) mark on one download |
 | `site/fonts/` | IBM Plex Sans 400, 500, 600 and Plex Mono 400, Latin subsets as WOFF2, with their licence (`OFL.txt`) |
-| `site/favicon.svg` | The mark, also shown in the header |
+| `site/favicon.svg` | The browser tab's icon: IBM Bob's hard-hat mark, in its light colours, on a white tile |
 | `site/vercel.json` | Vercel settings: no framework, clean URLs, and a content security policy that allows only the site's own files |
 
 The page works without `main.js`. The chip comes from the browser's architecture hint (Chrome and
@@ -38,12 +38,12 @@ login. The coding CLIs' commands name Claude Code and OpenCode in `--allow-scrip
 skips a package's install script unless it is allowed, and theirs copies the native program into
 place; help gives the commands that run it afterwards.
 
-The page follows the look of bob.ibm.com under its own name and mark: IBM Plex type, dark first,
-pill buttons with a blue-to-violet gradient, a centred hero over an illustration of the team, and
-feature rows in large rounded cards whose pictures of the app are drawn in HTML and SVG (no
-screenshots, so nothing of anyone's machine shows). The illustration and the drawings follow the
-theme through CSS variables. Everything it loads is its own: the fonts are served from `fonts/`,
-since the content security policy allows nothing else.
+The page follows the look of bob.ibm.com, with IBM Bob's hard-hat mark by its name (inline, in IBM's
+dark or light colours for the theme): IBM Plex type, dark first, blue-to-violet gradient pills, a
+centred hero over an illustration of the team, and feature rows in rounded cards whose pictures of
+the app are drawn in HTML and SVG, not screenshots. The illustration and drawings follow the theme
+through CSS variables. Everything it loads is its own (fonts from `fonts/`): the content security
+policy allows nothing else.
 
 ## Download links
 
