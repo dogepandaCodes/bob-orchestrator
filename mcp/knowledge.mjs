@@ -373,7 +373,9 @@ function fetchSubmodule(repo, path) {
 /**
  * What the repo's docs submodules say about the docs: one per submodule that
  * holds a graph, an AGENTS.md names, or is named like docs. Where it is
- * pinned, and notes for the user and the agents. One not checked out is fetched.
+ * pinned, and notes for the user and the agents, each { key, text, fetching? }:
+ * the key names the situation, so the pane can keep one dismissed until it
+ * changes. One not checked out is fetched.
  */
 function docsSources(repo, subs, roots, agentsText) {
   const sources = [];
@@ -387,8 +389,11 @@ function docsSources(repo, subs, roots, agentsText) {
       const fetch = fetchSubmodule(repo, rel);
       notes.push(
         fetch.running
-          ? `Fetching the ${rel} submodule (\`git submodule update --init ${rel}\`); its pages appear here when it finishes.`
-          : `${rel} is a git submodule that isn't checked out, and fetching it failed: ${fetch.error}. git runs without a terminal, so it needs credentials it can use unasked (an ssh key in the ssh agent, or a credential helper). Orchestrator tries again in a few minutes; or run \`git submodule update --init ${rel}\` in the repository.`,
+          ? { key: `fetching:${rel}`, fetching: true, text: `Fetching the ${rel} submodule (\`git submodule update --init ${rel}\`); its pages appear here when it finishes.` }
+          : {
+              key: `fetch-failed:${rel}`,
+              text: `${rel} is a git submodule that isn't checked out, and fetching it failed: ${fetch.error}. git runs without a terminal, so it needs credentials it can use unasked (an ssh key in the ssh agent, or a credential helper). Orchestrator tries again in a few minutes; or run \`git submodule update --init ${rel}\` in the repository.`,
+            },
       );
       continue;
     }
@@ -400,19 +405,27 @@ function docsSources(repo, subs, roots, agentsText) {
     const behind = Number(gitOut(["rev-list", "--count", `${head}..${upstream}`], s.abs)) || 0;
     sources.push({ path: rel, commit: short(head), date, pinned: pinned ? short(pinned) : null, behind, branch: s.branch });
     if (pinned && pinned !== head) {
-      notes.push(
-        `${rel} is checked out at ${short(head)}, not at the commit this repository pins (${short(pinned)}), and the pages shown are from ${short(head)}. ` +
+      notes.push({
+        key: `checkout:${rel}:${short(head)}:${short(pinned)}`,
+        text:
+          `${rel} is checked out at ${short(head)}, not at the commit this repository pins (${short(pinned)}), and the pages shown are from ${short(head)}. ` +
           `Commit the new ${rel} pointer to keep it, or run \`git submodule update ${rel}\` to go back.`,
-      );
+      });
     }
     if (behind) {
-      notes.push(
-        `${rel} is at ${short(head)}${date ? ` (${date})` : ""}, ${behind} commit${behind === 1 ? "" : "s"} behind ${upstream} as of its last fetch, so newer pages aren't here. ` +
+      // Keyed by the commit, not the count: dismissed, it stays away until the submodule moves.
+      notes.push({
+        key: `behind:${rel}:${short(head)}`,
+        text:
+          `${rel} is at ${short(head)}${date ? ` (${date})` : ""}, ${behind} commit${behind === 1 ? "" : "s"} behind ${upstream} as of its last fetch, so newer pages aren't here. ` +
           `\`git submodule update --remote ${rel}\`, then committing the new pointer, brings them in.`,
-      );
+      });
     }
     if (holds && !roots.some((r) => inside(r.dir, s.abs) && r.role !== "other")) {
-      notes.push(`None of ${rel}'s components is named after this repository or linked from it, so they are all under other components. Pin the ones this repository uses to show them as graphs.`);
+      notes.push({
+        key: `none-own:${rel}`,
+        text: `None of ${rel}'s components is named after this repository or linked from it, so they are all under other components. Pin the ones this repository uses to show them as graphs.`,
+      });
     }
   }
   return { sources, notes };
@@ -535,7 +548,7 @@ export function knowledgeIndexText(repoPath) {
   const { repo, graphs, sources, notes } = knowledgeGraphs(repoPath);
   const about = [
     ...sources.map((s) => `Pages under ${s.path}/ come from the ${s.path} submodule at ${s.commit}${s.date ? ` (${s.date})` : ""}, a separate repository; edits to them land in the user's checkout of it.`),
-    ...notes.map((n) => `Note: ${n}`),
+    ...notes.map((n) => `Note: ${n.text}`),
   ];
   if (!graphs.length) {
     return [`No knowledge graph in ${repo}: no folder holds overview.md with master_doc_plan.md, and no AGENTS.md links to one.`, ...about].join("\n");

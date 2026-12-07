@@ -101,11 +101,14 @@ test("the repo's own component comes first and is the only one its code maps to"
 test("a component only the Documentation Index links to is found through the AGENTS.md chain", () => {
   const sub = join(CUF, "sc-dev-docs");
   sh(sub, "fetch", "-q", "origin");
-  assert.match(knowledgeGraphs(CUF).notes.join(" "), /1 commit behind origin\/main.*git submodule update --remote sc-dev-docs/);
+  assert.match(knowledgeGraphs(CUF).notes.map((n) => n.text).join(" "), /1 commit behind origin\/main.*git submodule update --remote sc-dev-docs/);
+  // Keyed by the commit the docs are at, so a dismissal holds until the submodule moves.
+  const head = sh(sub, "rev-parse", "--short=7", "HEAD");
+  assert.deepEqual(knowledgeGraphs(CUF).notes.map((n) => n.key), [`behind:sc-dev-docs:${head}`]);
   sh(sub, "checkout", "-q", "origin/main");
   const graphs = knowledgeGraphs(CUF);
   assert.ok(graphs.graphs.some((g) => g.title === "rtm" && g.other));
-  assert.match(graphs.notes.join(" "), /not at the commit this repository pins/);
+  assert.match(graphs.notes.map((n) => n.text).join(" "), /not at the commit this repository pins/);
   sh(CUF, "submodule", "update", "-q", "sc-dev-docs");
 });
 
@@ -114,7 +117,8 @@ test("a fresh clone fetches its docs submodule in the background, and says so", 
   sh(TMP, "clone", "-q", CUF, fresh);
   let graphs = knowledgeGraphs(fresh);
   assert.equal(graphs.graphs.length, 0);
-  assert.match(graphs.notes[0], /Fetching the sc-dev-docs submodule/);
+  assert.match(graphs.notes[0].text, /Fetching the sc-dev-docs submodule/);
+  assert.equal(graphs.notes[0].fetching, true);
   assert.match(knowledgeIndexText(fresh), /git submodule update --init sc-dev-docs/);
   for (let i = 0; i < 100 && !graphs.graphs.length; i++) {
     await sleep(100);
@@ -122,19 +126,19 @@ test("a fresh clone fetches its docs submodule in the background, and says so", 
   }
   assert.deepEqual(roles(fresh).slice(0, 1), ["cuf:own"]);
   // Checked out at the commit cuf pins, older than the docs' main now.
-  assert.doesNotMatch(graphs.notes.join(" "), /Fetching|isn't checked out/);
-  assert.match(graphs.notes.join(" "), /behind origin\/main/);
+  assert.doesNotMatch(graphs.notes.map((n) => n.text).join(" "), /Fetching|isn't checked out/);
+  assert.match(graphs.notes.map((n) => n.text).join(" "), /behind origin\/main/);
 });
 
 test("a fetch that fails says why and what to run", async () => {
   const broken = join(TMP, "org", "cuf-broken");
   sh(TMP, "clone", "-q", CUF, broken);
   write(join(broken, ".gitmodules"), readFileSync(join(broken, ".gitmodules"), "utf8").replace(/url = .*/, "url = ../no-such-docs"));
-  assert.match(knowledgeGraphs(broken).notes[0], /Fetching/);
+  assert.match(knowledgeGraphs(broken).notes[0].text, /Fetching/);
   let notes = [];
   for (let i = 0; i < 100 && !/failed/.test(notes.join("")); i++) {
     await sleep(100);
-    notes = knowledgeGraphs(broken).notes;
+    notes = knowledgeGraphs(broken).notes.map((n) => n.text);
   }
   assert.match(notes[0], /fetching it failed: .+tries again in a few minutes; or run `git submodule update --init sc-dev-docs`/);
 });

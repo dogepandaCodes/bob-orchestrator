@@ -10,6 +10,20 @@ import { approveKnowledge, flattenPages, loadKnowledge, pinKnowledge, type Knowl
  */
 const HIGHLIGHT = "var(--accent)";
 const POLL_MS = 15_000;
+// While a docs submodule is being fetched: its pages show soon after it lands.
+const FETCH_POLL_MS = 3_000;
+
+/** The notes the user dismissed in a repo, by key, kept in the browser. */
+const dismissedKey = (repo: string) => `orchestrator.kgDismissed:${repo}`;
+function loadDismissed(repo?: string): Set<string> {
+  if (!repo) return new Set();
+  try {
+    const list = JSON.parse(localStorage.getItem(dismissedKey(repo)) ?? "[]");
+    return new Set(Array.isArray(list) ? list.filter((k) => typeof k === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -187,7 +201,12 @@ export default function KnowledgeTree({
   const [confirmAll, setConfirmAll] = useState(false);
   const [approving, setApproving] = useState(false);
   const [showOthers, setShowOthers] = useState(false);
+  const [dismissed, setDismissed] = useState<Set<string>>(() => loadDismissed(repo));
   const lastPending = useRef<number | null>(null);
+  // The parent passes a new function each render: kept in a ref, so `load` and the polling
+  // timer stay the same across renders instead of restarting (and never firing) on each one.
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
   const repoName = repo?.split("/").filter(Boolean).pop();
 
   const apply = useCallback(
@@ -198,10 +217,10 @@ export default function KnowledgeTree({
         for (const g of next.graphs) for (const p of pendingFolders(g)) opened.add(p);
         return opened;
       });
-      if (lastPending.current !== null && lastPending.current !== next.pending) onChanged();
+      if (lastPending.current !== null && lastPending.current !== next.pending) onChangedRef.current();
       lastPending.current = next.pending;
     },
-    [onChanged],
+    [],
   );
 
   const load = useCallback(
@@ -226,16 +245,33 @@ export default function KnowledgeTree({
     const ctl = new AbortController();
     setOpenFolders(new Set());
     setData(null);
+    setDismissed(loadDismissed(repo));
     lastPending.current = null;
     void load({ signal: ctl.signal });
     return () => ctl.abort();
   }, [repo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A change the orchestrator applies updates pages without this page asking.
+  const fetching = data?.notes?.some((n) => n.fetching) ?? false;
   useEffect(() => {
-    const t = window.setInterval(() => void load({ quiet: true }), POLL_MS);
+    const t = window.setInterval(() => void load({ quiet: true }), fetching ? FETCH_POLL_MS : POLL_MS);
     return () => window.clearInterval(t);
-  }, [load]);
+  }, [load, fetching]);
+
+  const dismiss = (key: string) => {
+    if (!repo) return;
+    setDismissed((prev) => {
+      const next = new Set(prev).add(key);
+      // Only keys that still apply are kept, so the list doesn't grow with every old commit.
+      const live = new Set((data?.notes ?? []).map((n) => n.key));
+      try {
+        localStorage.setItem(dismissedKey(repo), JSON.stringify([...next].filter((k) => live.has(k))));
+      } catch {
+        // kept for this session only
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (version > 0) void load({ quiet: true });
@@ -289,7 +325,7 @@ export default function KnowledgeTree({
   const pages = data ? data.graphs.filter((g) => !g.other).reduce((n, g) => n + flattenPages(g).length, 0) : 0;
   const own = data?.graphs.filter((g) => !g.other) ?? [];
   const others = data?.graphs.filter((g) => g.other) ?? [];
-  const notes = data?.notes ?? [];
+  const notes = (data?.notes ?? []).filter((n) => !dismissed.has(n.key));
   const source = data?.sources?.[0];
   const pending = data?.pending ?? 0;
 
@@ -360,13 +396,29 @@ export default function KnowledgeTree({
           )}
         </div>
         {notes.map((n) => (
-          <p
-            key={n}
-            className="rounded-md px-2 py-1.5 text-[11.5px] leading-snug"
+          <div
+            key={n.key}
+            className="rounded-md pl-2 pr-1 py-1.5 flex items-start gap-1 text-[11.5px] leading-snug"
             style={{ background: "color-mix(in srgb, #f5a524 16%, transparent)", color: "var(--fg)" }}
           >
-            <NoteText text={n} />
-          </p>
+            <p className="flex-1 min-w-0">
+              <NoteText text={n.text} />
+            </p>
+            {!n.fetching && (
+              <button
+                type="button"
+                onClick={() => dismiss(n.key)}
+                title="Dismiss until this changes"
+                aria-label="Dismiss this note"
+                className="shrink-0 rounded p-0.5 hover:opacity-80"
+                style={{ color: "var(--muted)" }}
+              >
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round">
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </button>
+            )}
+          </div>
         ))}
         {pending > 0 && (
           <div className="rounded-md px-2 py-1.5 flex items-center gap-2 text-[11.5px]" style={{ background: "color-mix(in srgb, var(--accent) 14%, transparent)", color: "var(--fg)" }}>

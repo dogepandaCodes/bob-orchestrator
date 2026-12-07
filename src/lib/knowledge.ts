@@ -48,8 +48,16 @@ export interface KnowledgeGraphs {
   /** Pending updates across every graph. */
   pending: number;
   sources: KnowledgeSource[];
-  /** What the user should know about the docs: a submodule not checked out, or behind. */
-  notes: string[];
+  /** What the user should know about the docs: a submodule being fetched, not checked out, or behind. */
+  notes: KnowledgeNote[];
+}
+
+export interface KnowledgeNote {
+  /** Names the situation (behind:<path>:<commit>, …): dismissed, a note stays away until its key changes. */
+  key: string;
+  text: string;
+  /** A fetch of the submodule is running: the note clears itself, and the pane checks often. */
+  fetching?: boolean;
 }
 
 /** One applied change's update to one page, highlighted until the user approves it. */

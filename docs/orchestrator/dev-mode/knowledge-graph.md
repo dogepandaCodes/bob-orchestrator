@@ -21,8 +21,7 @@ and `target`. A root that another graph already reaches as a subfolder is shown 
 
 ## Docs in a submodule
 
-Shared docs, one component folder per product repo (`sc-dev-docs/lsf/<repo>/`), arrive as git
-submodules listed in `.gitmodules`; a repo may have several. Each root gets a role:
+Shared docs (`sc-dev-docs/lsf/<repo>/`) arrive as `.gitmodules` submodules, maybe several. Roles:
 
 | Role | Rule | Maps code |
 |---|---|---|
@@ -30,17 +29,18 @@ submodules listed in `.gitmodules`; a repo may have several. Each root gets a ro
 | used | Linked from an `AGENTS.md` outside every submodule, or from an own graph's `overview.md` or plan (pac's docs linking cuf's), or named after another submodule of the repo | Only when named after a submodule: from that submodule's folder |
 | other | The rest | No |
 
-Own and used roots are each a tree, own first, a used one tagged `USES`; a link from one root
-into another is not followed as a subfolder. Other roots sit under a closed `OTHER COMPONENTS
-(n)` toggle. A pin beside a used or other root moves it between the two; pins are kept per repo
-in `~/.orchestrator/knowledge-pins.json` (`orchestrator/pinKnowledge`).
+Own and used roots are each a tree, own first, a used one tagged `USES`, and a link from one root
+into another isn't followed as a subfolder. Other roots sit under a closed `OTHER COMPONENTS (n)`
+toggle. A pin moves a used or other root between the two (`~/.orchestrator/knowledge-pins.json`).
 
 A docs submodule (one holding a root, named in an `AGENTS.md` as `<path>/`, or with `doc` or
 `docs` in its path) that isn't checked out is fetched in the background with `git submodule
 update --init`, credentials as for the [git tools](../team-tools/git-tools.md); a failed fetch
-is retried after 5 minutes. `notes` (an amber box) say it is being fetched or why it failed, when
-its `origin/<branch>` is ahead as of its last fetch, when it is checked out at another commit than
-the repo pins, and when no root in it is own or used. `sources` gives each one's commit and date.
+is retried after 5 minutes. `notes` (`{ key, text, fetching? }`, amber boxes) say it is being
+fetched or why it failed, when its `origin/<branch>` is ahead as of its last fetch (keyed by its
+commit), when it is checked out off the pin, and when no root in it is own or used. All but a
+running fetch's can be closed; a closed key stays hidden for that repo (in the browser) until the
+situation, and so the key, changes. `sources` gives each one's commit and date.
 
 ## Building the listing
 
@@ -80,8 +80,8 @@ Each graph's top folder shows the summed count of its pending updates, category 
 accent dot, and updated pages a medium-weight title with an accent dot hanging in the left
 margin, in the tree and the filter results. Folders holding updates open by themselves. A banner counts the updates with Approve all, which asks once to confirm.
 Once Approve all succeeds, the pane collapses back to the category folders. The pane reloads
-every 15 seconds. While dev mode is open the page also re-reads the Changes list every 4
-seconds, except while hidden, so within seconds of any apply the pane and open page reload.
+every 15 seconds, every 3 while a fetch runs; dev mode also re-reads Changes every 4 seconds
+(not while hidden), so within seconds of any apply the pane and open page reload.
 
 In the reader, every block, list item or table row holding a line a pending update added is
 highlighted. A panel beside the page shows the update under the pointer, or the first one: its
