@@ -15,7 +15,7 @@
 | `preview` | `vite preview` | Same host and port settings as `dev` |
 | `format` | `oxfmt` | Formatter |
 | `desktop` | `vite build`, then `electron .` with `ELECTRON_RUN_AS_NODE` removed | The [desktop app](desktop-app.md) from this checkout |
-| `desktop:mac` | `vite build`, then `electron-builder --mac` | The Mac installers in `release/` |
+| `desktop:mac` | `vite build`, then `electron-builder --mac`, then removes the unpacked apps (`release/mac`, `release/mac-arm64`), which Spotlight and the Apps view would list beside the installed one | The Mac installers in `release/` |
 | `desktop:win` | `vite build`, then `electron-builder --win` | The Windows installer in `release/` |
 
 ## Tool versions

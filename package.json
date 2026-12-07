@@ -13,7 +13,7 @@
     "format": "oxfmt",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "desktop": "vite build && env -u ELECTRON_RUN_AS_NODE electron .",
-    "desktop:mac": "vite build && electron-builder --mac",
+    "desktop:mac": "vite build && electron-builder --mac && rm -rf release/mac release/mac-arm64",
     "desktop:win": "vite build && electron-builder --win"
   },
   "dependencies": {
