@@ -22,11 +22,15 @@ Markdown only, inside the repo, not protected, at most 1,000,000 bytes. A page r
 ## Index
 
 - A first line naming the repo and saying the code wins where a page disagrees.
-- Per graph, a `#` line with its title and root `overview.md`, then its description.
+- Per docs submodule, a line giving the commit its pages are from and saying edits to them land
+  in the user's checkout of it; then each of the pane's notes, as `Note: ...`.
+- Per own graph, a `#` line with its title and root `overview.md`, then its description.
 - Per folder, `- <title>/ (<overview path>) -- <description>`, indented by depth.
 - Per page, `- <path> -- <title>: <summary>`, marked `(missing)` when listed but absent.
 - At most 500 entries, with a note to read a folder's `overview.md` for the rest.
-- With no graph: a line saying none was found and how graphs are recognized.
+- Other components (other repos' docs in a shared submodule) last, under one heading, one line
+  each with its root `overview.md`, to read when a task crosses into them.
+- With no graph: a line saying none was found and how graphs are recognized, then the notes.
 
 ## Why an index and not every page
 

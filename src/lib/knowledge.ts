@@ -15,7 +15,29 @@ export interface KnowledgeNode {
   missing?: boolean;
   /** Updates from applied changes still waiting for the user's approval (a folder sums its pages). */
   pending?: number;
+  /** A top folder: another repository's component in a shared docs submodule. */
+  other?: boolean;
+  /** A top folder: the repo's own graph, one it uses (pac uses cuf), or another component. */
+  role?: "own" | "used" | "other";
+  /** A top folder: its folder relative to the repo, what a pin names. */
+  root?: string;
+  /** A top folder: why it has its role. */
+  why?: string;
+  /** A top folder: the user's pin, when there is one (true: used, false: other). */
+  pinned?: boolean;
   children?: KnowledgeNode[];
+}
+
+/** A docs submodule and the commit its pages are from. */
+export interface KnowledgeSource {
+  path: string;
+  commit: string;
+  date: string;
+  /** The commit the repository pins, when it differs from the checked-out one it is still shown. */
+  pinned: string | null;
+  /** Commits its origin branch has beyond the checked-out one, as of its last fetch. */
+  behind: number;
+  branch: string;
 }
 
 export interface KnowledgeGraphs {
@@ -25,6 +47,9 @@ export interface KnowledgeGraphs {
   truncated: boolean;
   /** Pending updates across every graph. */
   pending: number;
+  sources: KnowledgeSource[];
+  /** What the user should know about the docs: a submodule not checked out, or behind. */
+  notes: string[];
 }
 
 /** One applied change's update to one page, highlighted until the user approves it. */
@@ -81,6 +106,14 @@ export const approveKnowledge = (repo: string, id?: string) =>
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ repo, ...(id ? { id } : {}) }),
   }).then((r) => parse<KnowledgeGraphs & { approved: number }>(r));
+
+/** Pins a graph as one the repo uses (true), moves it to the other components (false), or clears the pin (null). */
+export const pinKnowledge = (repo: string, root: string, value: boolean | null) =>
+  fetch(`${API}/knowledge/pin`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ repo, root, value }),
+  }).then((r) => parse<KnowledgeGraphs>(r));
 
 /** `from`'s folder joined with a relative link: ("a/b/c.md", "../d.md") -> "a/d.md". */
 export function resolveLink(from: string, link: string): string {

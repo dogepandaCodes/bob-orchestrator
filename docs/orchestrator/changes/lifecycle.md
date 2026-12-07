@@ -18,18 +18,26 @@ applied or discarded. Records live on disk, so every server copy sees the same c
 3. The id is `c` followed by the time in base 36 and four random characters.
 4. `git worktree add -q -b orchestrator/<id> <worktree> <base>` creates the copy under
    `~/.orchestrator/worktrees/<id>`.
-5. If any symlink in the copy points outside it, the worktree and branch are removed and the
-   change is refused, since edits could escape the copy.
-6. The implementer's workspace is the folder in the copy that matches where the server is
+5. Each submodule the user has checked out (from `git submodule status`, not nested ones) gets
+   a worktree of its own at its path in the copy, `git worktree add --detach`, run in the user's
+   checkout of it, at a commit of that checkout's working state built as in step 2. A new
+   worktree's submodules are otherwise empty folders, so a knowledge graph kept in a shared docs
+   submodule (`sc-dev-docs`) would be missing. One that fails is left empty and logged.
+6. If any symlink in the copy or a submodule worktree points outside it, the worktrees and branch
+   are removed and the change is refused, since edits could escape the copy.
+7. The implementer's workspace is the folder in the copy that matches where the server is
    pointed (a subfolder of the repo stays a subfolder).
 
 Ignored files are not carried into the copy.
 
 ## Rounds
 
-After each implementer run, everything in the worktree is staged and, if anything changed,
-committed as `Implementer round <n>` with the identity `Orchestrator` and `--no-verify`. The
-change's diff is `git diff --binary <base> HEAD` in the worktree, with a per-file line count.
+After each implementer run, everything in the worktree but its submodule paths is staged and, if
+anything changed, committed as `Implementer round <n>` with the identity `Orchestrator` and
+`--no-verify`; each submodule worktree likewise, in its own repository. The change's diff is
+`git diff --binary <base> HEAD` in the worktree, then each submodule worktree's against its own
+base, its paths prefixed with the submodule's path, with a per-file line count. A review's
+`head` is the worktree's commit, followed by each submodule worktree's, comma-separated.
 Every git command here except the top-level lookup passes `core.hooksPath=/dev/null`, so the
 repository's hooks do not run on its behalf.
 
@@ -40,6 +48,7 @@ repository's hooks do not run on its behalf.
 | Field | Content |
 |---|---|
 | `id`, `branch`, `base` | Identity, branch name, base commit |
+| `subs` | `{ path, worktree, base }` per submodule worktree |
 | `repo`, `workspace`, `worktree` | Repo top level, the implementer's folder, the worktree root |
 | `task` | The original task |
 | `status` | `open`, `applied` or `discarded` |
@@ -51,6 +60,7 @@ repository's hooks do not run on its behalf.
 | `reviewStopped` | `true` when the reviewer stopped at its turn limit; cleared by the next finished review |
 | `applied` | Files written, once applied |
 | `knowledgeUpdates` | How many knowledge-graph page records the apply made |
+| `inSubmodules` | `{ path, files }` per submodule the apply wrote into |
 
 An id must match `c` and 6 to 24 lowercase letters or digits; anything else is
 `No such change`, code `-32602`. Revising, reviewing, applying or discarding needs status `open`.

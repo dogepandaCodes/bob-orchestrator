@@ -30,8 +30,9 @@ Their results are not passed through the security filter, except a conversation'
 | `orchestrator/createSkill` | `scope`, `name`, `description`, `body` | Writes a new skill | Skills |
 | `orchestrator/updateSkill` | `path`, `description`, `body` | Rewrites a skill | Skills |
 | `orchestrator/setRolesUseSkills` | `enabled` | Lets the roles use skills, or not | Skills |
-| `orchestrator/knowledge` | `repo` (optional) | Finds the repo's knowledge graphs | `{ repo, graphs, truncated }` |
+| `orchestrator/knowledge` | `repo` (optional) | Finds the repo's knowledge graphs, starting a fetch of an unfetched docs submodule | `{ repo, graphs, truncated, pending, sources, notes }` |
 | `orchestrator/readKnowledge` | `repo` (optional), `path` | Reads one Markdown page of the repo, with its pending updates | `{ path, text, updates }` |
+| `orchestrator/pinKnowledge` | `repo` (optional), `root`, `value` (`true`, `false` or `null`) | Shows a graph as one the repo uses, moves it to the other components, or clears the pin | As `orchestrator/knowledge` |
 | `orchestrator/approveKnowledge` | `repo` (optional), `id` (optional) | Approves one knowledge update, or every pending one in the repo | `{ approved, repo, graphs, truncated, pending }` |
 
 `orchestrator/applyChange` applies any open change, reviewed or not: it is the page's Apply

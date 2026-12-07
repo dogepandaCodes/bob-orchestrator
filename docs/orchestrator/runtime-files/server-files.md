@@ -14,6 +14,7 @@ id and a rename; the CLI config files are written in place.
 | `changes/<id>.json` | Any server copy, on each change step | Every server copy (change list, apply, discard) | Kept after apply or discard, with the final status |
 | `worktrees/<id>/` | `git worktree add` when a change is created | The implementer and reviewer, the diff | Removed on apply or discard |
 | `sessions/<id>.json` | The terminal host, at a dev-mode conversation's first Enter and as it goes on; any server copy for a title or summary | Every server copy (the history list, excerpts, resume) and the host | Until a delete request removes it; see [session history](../dev-mode/session-history.md) |
+| `knowledge-pins.json` | Any server copy, when the user pins or unpins a graph in the pane | The knowledge graph pane and every graph lookup | Kept; a cleared pin is removed |
 | `kg-updates/<id>.json` | Any server copy, when an applied change touched knowledge-graph pages | The knowledge graph pane and reader; approval rewrites it | Kept after approval, marked `approved` |
 | `term.sock` | The terminal host on start, mode `0o600` | The bridge, the MCP server under the CLI | Removed by the host that bound it, on exit |
 | `hacker/host.log` | The terminal host's output, appended | People; a Bob run that lists it in `read_outside`, the one file here it may ([approval prompts](../dev-mode/approval-prompts.md)) | Grows; never rotated in code |

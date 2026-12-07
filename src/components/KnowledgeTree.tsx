@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { approveKnowledge, flattenPages, loadKnowledge, type KnowledgeGraphs, type KnowledgeNode } from "../lib/knowledge";
+import { approveKnowledge, flattenPages, loadKnowledge, pinKnowledge, type KnowledgeGraphs, type KnowledgeNode } from "../lib/knowledge";
 
 /**
  * Dev mode's left pane: the knowledge graph of the repo the session works in,
@@ -40,6 +40,14 @@ function PendingDot({ count }: { count?: number }) {
   );
 }
 
+function PinIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+    </svg>
+  );
+}
+
 function Row({
   node,
   depth,
@@ -47,6 +55,7 @@ function Row({
   openFolders,
   onToggle,
   onOpen,
+  onPin,
 }: {
   node: KnowledgeNode;
   depth: number;
@@ -54,24 +63,46 @@ function Row({
   openFolders: Set<string>;
   onToggle: (path: string) => void;
   onOpen: (path: string) => void;
+  /** A top folder that isn't the repo's own: switch it between used and other. */
+  onPin?: (node: KnowledgeNode) => void;
 }) {
   if (node.kind === "folder") {
     const open = openFolders.has(node.path);
+    const used = node.role === "used";
     return (
       <>
-        <button
-          onClick={() => onToggle(node.path)}
-          title={node.description || node.title}
-          className="w-full flex items-center gap-1.5 rounded-md py-1 pr-1.5 text-left text-[12px] hover:opacity-80"
-          style={{ paddingLeft: 6 + depth * 12, color: "var(--fg)" }}
-        >
-          <Chevron open={open} />
-          <span className="truncate font-medium">{node.title}</span>
-          <span className="ml-auto shrink-0 flex items-center gap-1">
-            {node.pending ? <PendingDot count={depth === 0 ? node.pending : undefined} /> : null}
-            <span className="text-[10.5px]" style={{ color: "var(--muted)" }}>{node.children?.length ?? 0}</span>
-          </span>
-        </button>
+        <div className="group relative">
+          <button
+            onClick={() => onToggle(node.path)}
+            title={[node.description || node.title, node.why && `${used ? "Used" : node.role === "own" ? "Own graph" : "Other component"}: ${node.why}`].filter(Boolean).join("\n")}
+            className="w-full flex items-center gap-1.5 rounded-md py-1 pr-1.5 text-left text-[12px] hover:opacity-80"
+            style={{ paddingLeft: 6 + depth * 12, color: "var(--fg)" }}
+          >
+            <Chevron open={open} />
+            <span className="truncate font-medium">{node.title}</span>
+            {depth === 0 && used && (
+              <span className="shrink-0 rounded px-1 text-[9.5px] font-semibold tracking-wide" style={{ color: "var(--muted)", border: "0.5px solid var(--border)" }}>
+                USES
+              </span>
+            )}
+            <span className="ml-auto shrink-0 flex items-center gap-1">
+              {node.pending ? <PendingDot count={depth === 0 ? node.pending : undefined} /> : null}
+              <span className={`text-[10.5px] ${onPin ? "group-hover:invisible" : ""}`} style={{ color: "var(--muted)" }}>{node.children?.length ?? 0}</span>
+            </span>
+          </button>
+          {onPin && (
+            <button
+              type="button"
+              onClick={() => onPin(node)}
+              title={used ? "Move to other components" : "Show as a graph this repository uses"}
+              aria-label={used ? `Move ${node.title} to other components` : `Show ${node.title} as a graph this repository uses`}
+              className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 invisible group-hover:visible hover:opacity-80"
+              style={{ color: used ? "var(--fg)" : "var(--muted)" }}
+            >
+              <PinIcon filled={used} />
+            </button>
+          )}
+        </div>
         {open &&
           (node.children ?? []).map((c) => (
             <Row key={c.path} node={c} depth={depth + 1} current={current} openFolders={openFolders} onToggle={onToggle} onOpen={onOpen} />
@@ -108,9 +139,24 @@ function pendingFolders(node: KnowledgeNode, out = new Set<string>()): Set<strin
   return out;
 }
 
-/** The pane's default view: each graph's top folder open, so only its category folders show. */
+/** The pane's default view: each of the repo's own graphs' top folder open, so only its category folders show. */
 function defaultOpen(graphs: KnowledgeNode[]): Set<string> {
-  return new Set(graphs.map((g) => g.path));
+  return new Set(graphs.filter((g) => !g.other).map((g) => g.path));
+}
+
+/** A note's `code` spans in monospace. */
+function NoteText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`]+`)/).map((part, i) =>
+        part.startsWith("`") && part.endsWith("`") ? (
+          <span key={i} className="mono select-all">{part.slice(1, -1)}</span>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 export default function KnowledgeTree({
@@ -140,6 +186,7 @@ export default function KnowledgeTree({
   const [query, setQuery] = useState("");
   const [confirmAll, setConfirmAll] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [showOthers, setShowOthers] = useState(false);
   const lastPending = useRef<number | null>(null);
   const repoName = repo?.split("/").filter(Boolean).pop();
 
@@ -208,6 +255,20 @@ export default function KnowledgeTree({
     }
   };
 
+  // A used graph goes to the other components and back; a pin that only restates the rules is cleared.
+  const pin = async (node: KnowledgeNode) => {
+    if (!repo || !node.root) return;
+    const value = node.role === "used" ? (node.pinned === true ? null : false) : node.pinned === false ? null : true;
+    try {
+      const next = await pinKnowledge(repo, node.root, value);
+      apply(next);
+      const now = next.graphs.find((g) => g.root === node.root);
+      if (now?.role === "used") setOpenFolders((prev) => new Set(prev).add(now.path));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const toggle = (path: string) =>
     setOpenFolders((prev) => {
       const next = new Set(prev);
@@ -225,7 +286,11 @@ export default function KnowledgeTree({
       .slice(0, 200);
   }, [query, data]);
 
-  const pages = data ? data.graphs.reduce((n, g) => n + flattenPages(g).length, 0) : 0;
+  const pages = data ? data.graphs.filter((g) => !g.other).reduce((n, g) => n + flattenPages(g).length, 0) : 0;
+  const own = data?.graphs.filter((g) => !g.other) ?? [];
+  const others = data?.graphs.filter((g) => g.other) ?? [];
+  const notes = data?.notes ?? [];
+  const source = data?.sources?.[0];
   const pending = data?.pending ?? 0;
 
   if (collapsed) {
@@ -287,8 +352,22 @@ export default function KnowledgeTree({
         </div>
         <div className="text-[11.5px] truncate" style={{ color: "var(--muted)" }} title={repo}>
           {repoName}
-          {data && data.graphs.length > 0 && ` · ${pages} pages`}
+          {own.length > 0 && ` · ${pages} pages`}
+          {source && (
+            <span title={`Pages under ${source.path}/ are from that submodule's commit ${source.commit}${source.date ? `, ${source.date}` : ""}`}>
+              {` · ${source.path} ${source.commit}`}
+            </span>
+          )}
         </div>
+        {notes.map((n) => (
+          <p
+            key={n}
+            className="rounded-md px-2 py-1.5 text-[11.5px] leading-snug"
+            style={{ background: "color-mix(in srgb, #f5a524 16%, transparent)", color: "var(--fg)" }}
+          >
+            <NoteText text={n} />
+          </p>
+        ))}
         {pending > 0 && (
           <div className="rounded-md px-2 py-1.5 flex items-center gap-2 text-[11.5px]" style={{ background: "color-mix(in srgb, var(--accent) 14%, transparent)", color: "var(--fg)" }}>
             <span className="leading-snug">
@@ -323,9 +402,10 @@ export default function KnowledgeTree({
         ) : !data ? (
           <p className="px-2 text-[12px]" style={{ color: "var(--muted)" }}>{loading ? "Reading the repo…" : ""}</p>
         ) : data.graphs.length === 0 ? (
-          <p className="px-2 text-[12px] leading-relaxed" style={{ color: "var(--muted)" }}>
+          notes.length ? null : <p className="px-2 text-[12px] leading-relaxed" style={{ color: "var(--muted)" }}>
             No knowledge graph in {repoName}. Dev mode looks for a docs folder holding <span className="mono">overview.md</span> and{" "}
-            <span className="mono">master_doc_plan.md</span>, or one that the repo's <span className="mono">AGENTS.md</span> links to.
+            <span className="mono">master_doc_plan.md</span>, or one that the repo's <span className="mono">AGENTS.md</span>, or an{" "}
+            <span className="mono">AGENTS.md</span> it names, links to.
           </p>
         ) : matches ? (
           matches.length === 0 ? (
@@ -348,9 +428,36 @@ export default function KnowledgeTree({
             ))
           )
         ) : (
-          data.graphs.map((g) => (
-            <Row key={g.path} node={g} depth={0} current={current} openFolders={openFolders} onToggle={toggle} onOpen={onOpen} />
-          ))
+          <>
+            {own.map((g) => (
+              <Row
+                key={g.path}
+                node={g}
+                depth={0}
+                current={current}
+                openFolders={openFolders}
+                onToggle={toggle}
+                onOpen={onOpen}
+                onPin={g.role === "used" ? (n) => void pin(n) : undefined}
+              />
+            ))}
+            {others.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowOthers((v) => !v)}
+                className="w-full flex items-center gap-1.5 px-1.5 pt-3 pb-1 text-left text-[10.5px] font-semibold tracking-wide hover:opacity-80"
+                style={{ color: "var(--muted)" }}
+                title="Other repositories' components in the shared docs. Pin one to show it as a graph this repository uses."
+              >
+                <Chevron open={showOthers} />
+                OTHER COMPONENTS ({others.length})
+              </button>
+            )}
+            {showOthers &&
+              others.map((g) => (
+                <Row key={g.path} node={g} depth={0} current={current} openFolders={openFolders} onToggle={toggle} onOpen={onOpen} onPin={(n) => void pin(n)} />
+              ))}
+          </>
         )}
         {data?.truncated && (
           <p className="px-2 pt-2 text-[11px]" style={{ color: "var(--muted)" }}>The graph is larger than the tree can list; it shows the first 3000 entries.</p>

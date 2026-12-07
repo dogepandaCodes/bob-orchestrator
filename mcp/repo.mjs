@@ -7,7 +7,7 @@ import { applyChange, changeHead, commitRound, createChange, diffChange, discard
 import { repoRoot } from "./workspace.mjs";
 import { rolesUseSkills } from "./settings.mjs";
 import { PanesGone, panesWorkspace, runInPane } from "./panes.mjs";
-import { coverageText, graphRoots, knowledgeCoverage, knowledgeIndexText, readKnowledgePage } from "./knowledge.mjs";
+import { coverageText, knowledgeCoverage, knowledgeIndexText, ownGraphRoots, readKnowledgePage, usedGraphRoots } from "./knowledge.mjs";
 import { implementerKnowledgeNote } from "./playbook.mjs";
 import { grantNote, parseGrants } from "./outside.mjs";
 import { callOrigin } from "./progress.mjs";
@@ -457,14 +457,16 @@ async function implementChange(args, signal) {
   let change = revising ? openChange(String(args.change_id)) : await createChange(repoRoot(), task, callOrigin());
   const round = change.rounds.length + 1;
 
-  // A repo with a knowledge graph keeps it true: the implementer updates the pages in the same change.
+  // A repo with a knowledge graph keeps it true: the implementer updates its own pages in the same change.
   let roots = [];
+  let used = [];
   try {
-    roots = graphRoots(change.repo).map((r) => relative(change.repo, r) || ".");
+    roots = ownGraphRoots(change.repo).map((r) => relative(change.repo, r) || ".");
+    used = usedGraphRoots(change.repo).map((r) => relative(change.repo, r));
   } catch {
     // no graph
   }
-  const knowledge = roots.length ? `\n\n${implementerKnowledgeNote(roots)}` : "";
+  const knowledge = roots.length ? `\n\n${implementerKnowledgeNote(roots, (change.subs ?? []).map((s) => s.path), used)}` : "";
   const stopped = revising && change.rounds.at(-1)?.stopped;
   const prompt = stopped
     ? `You reached your turn limit before finishing. Continue the same task in the same workspace from where you stopped; your earlier edits are still there.\n\n${task}`
@@ -715,7 +717,14 @@ async function applyApproved(args) {
         : "") +
       (applied.knowledgeUpdates
         ? ` ${applied.knowledgeUpdates} knowledge-graph page(s) it updated are highlighted in the knowledge graph until the user approves them.`
-        : ""),
+        : "") +
+      (applied.inSubmodules ?? [])
+        .map(
+          (s) =>
+            ` Its ${s.files.length} edit(s) under ${s.path}/ are in the user's checkout of the ${s.path} submodule, a separate repository. ` +
+            `When the user asks to commit them, use the git tools with repository: "${s.path}" (a branch, a commit, then a pull request to ${s.path}).`,
+        )
+        .join(""),
     meta: { source: "git", change_id: change.id, round: change.rounds.length, change_status: "applied", files: files.length },
   };
 }

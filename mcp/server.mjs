@@ -23,7 +23,7 @@ import { createInterface } from "node:readline";
 import { basename } from "node:path";
 import { PLAYBOOK, listTools, runTool } from "./repo.mjs";
 import { checkRepo, chooseFolder, listFolder, listRepos, repoRoot, selectRepo, warmFolderDialog } from "./workspace.mjs";
-import { knowledgeGraphs, readKnowledgePage } from "./knowledge.mjs";
+import { knowledgeGraphs, readKnowledgePage, setKnowledgePin } from "./knowledge.mjs";
 import { approveUpdates } from "./kgupdates.mjs";
 import { bobAvailable, bobKeySet, bobVersion } from "./bob.mjs";
 import { installRoles, rolesStatus } from "./roles.mjs";
@@ -383,6 +383,15 @@ async function handle(msg) {
         const approved = params?.id ? approveUpdates({ id: String(params.id) }) : approveUpdates({ repo });
         log(`${approved} knowledge update(s) approved`);
         return ok(id, { approved, ...knowledgeGraphs(repo) });
+      }
+
+      // The user's pin on a graph in the pane: shown as one the repo uses (true), moved to the
+      // other components (false), or back to what the rules say (null).
+      case "orchestrator/pinKnowledge": {
+        const repo = params?.repo ? checkRepo(params.repo) : repoRoot();
+        const graphs = setKnowledgePin(repo, params?.root, params?.value ?? null);
+        log(`knowledge graph ${params?.root} ${params?.value === true ? "pinned" : params?.value === false ? "unpinned" : "back to automatic"}`);
+        return ok(id, graphs);
       }
 
       // Which repo every tool works in. The page's picker drives these; a

@@ -8,11 +8,13 @@ it updated stays highlighted for the user until they approve it.
 
 ## During a change
 
-- `implement_change`'s first-round task names the graph's roots and tells the implementer to
-  update, in the same change and in the graph's format, every page that describes code it
-  changes. A revision's task asks it to keep the pages in step.
-- After each round the server computes the coverage: the graph pages the change updated, and the
-  graph folders that document its code files but got no page update. The implementer's result
+- `implement_change`'s first-round task names the repo's own graph roots and tells the
+  implementer to update, in the same change and in the graph's format, every page that describes
+  code it changes. When a root is in a shared docs submodule, it adds that the submodule is
+  checked out in the workspace and that only this repo's component is to be edited. A revision's
+  task asks it to keep the pages in step.
+- After each round the server computes the coverage: the graph pages the change updated, in any
+  graph, and the own graphs' folders that document its code files but got no page update. The implementer's result
   and the reviewer's prompt both carry it as a `Knowledge graph (...)` line.
 - The reviewer is told a page that contradicts the changed code, or a mapped page left
   describing the old behavior, is a major issue.
@@ -23,7 +25,8 @@ Each root's `master_doc_plan.md` supplies the map. Its Path Conventions table gi
 such as `{m}` for the server folder. Its chunk table rows (`CHUNK-<n>`) give the files and folders
 a chunk covers, backticked in the Source column. A pattern with `*` marks a prefix, and a pattern
 ending in `/` matches as a folder prefix. The Target column names the chunk's folder. Source
-paths are read relative to the repository root.
+paths are read relative to the repository root. Only the repo's own roots' plans are used: in
+shared docs every component's plan uses paths relative to its own repository.
 
 ## When a change is applied
 

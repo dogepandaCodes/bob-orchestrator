@@ -26,6 +26,7 @@ the [desktop app](../build/desktop-app.md)'s own server. Every request first pas
 | `GET /bob-api/knowledge?repo=<path>` | none | `orchestrator/knowledge` | 15 s |
 | `POST /bob-api/knowledge/read` | `{ repo, path }` | `orchestrator/readKnowledge` | 15 s |
 | `POST /bob-api/knowledge/approve` | `{ repo, id? }` | `orchestrator/approveKnowledge` | 15 s |
+| `POST /bob-api/knowledge/pin` | `{ repo, root, value }` | `orchestrator/pinKnowledge` | 15 s |
 | `GET /bob-api/sessions` | none | `orchestrator/sessions` | 15 s |
 | `POST /bob-api/sessions/excerpt` | `{ id }` | `orchestrator/sessionExcerpt` | 15 s |
 | `POST /bob-api/sessions/summary` | `{ id, title, text }` | `orchestrator/setSessionSummary` | 15 s |

@@ -3,9 +3,9 @@
 <!-- summary: How dev mode finds the session repo's knowledge graph, lists it on the left, and opens its pages. -->
 # Knowledge Graph
 
-Dev mode's left pane, headed `KNOWLEDGE GRAPH`, shows the knowledge graph of the session's repo:
-documentation in this graph's own shape, a folder per topic with an `overview.md` index, pages
-with title, keywords and summary header comments, and a `master_doc_plan.md` at each graph's root.
+Dev mode's left pane, headed `KNOWLEDGE GRAPH`, shows the session repo's knowledge graphs: a
+folder per topic with an `overview.md` index, pages with title, keywords and summary header
+comments, and a `master_doc_plan.md` at each graph's root.
 
 ## Finding graphs
 
@@ -14,11 +14,33 @@ with title, keywords and summary header comments, and a `master_doc_plan.md` at 
 | Way | Rule |
 |---|---|
 | Scan | A folder holding both `overview.md` and `master_doc_plan.md`, up to 6 levels below the repo and 10,000 folders |
-| Index | A link to `<folder>/overview.md` in the repo's `AGENTS.md` |
+| Index | A link to `<folder>/overview.md` in the repo's `AGENTS.md`, in an `AGENTS.md` it names (such as `sc-dev-docs/AGENTS.md`), or in a submodule's `AGENTS.md`; links resolve from the file holding them |
 
-The scan skips folders whose names start with a dot and `node_modules`, `submodules`, `dist`,
-`build`, `coverage`, `vendor` and `target`. A root that another graph already reaches is shown
-only inside that graph.
+The scan skips dot folders, `node_modules`, `submodules`, `dist`, `build`, `coverage`, `vendor`
+and `target`. A root that another graph already reaches as a subfolder is shown only there.
+
+## Docs in a submodule
+
+Shared docs, one component folder per product repo (`sc-dev-docs/lsf/<repo>/`), arrive as git
+submodules listed in `.gitmodules`; a repo may have several. Each root gets a role:
+
+| Role | Rule | Maps code |
+|---|---|---|
+| own | Outside every submodule; or named after the repo (its main checkout's folder or `origin` URL, also as a `name-` or `name_` suffix), or its plan's first 40 lines say Repository `` `name` `` | From the repo root |
+| used | Linked from an `AGENTS.md` outside every submodule, or from an own graph's `overview.md` or plan (pac's docs linking cuf's), or named after another submodule of the repo | Only when named after a submodule: from that submodule's folder |
+| other | The rest | No |
+
+Own and used roots are each a tree, own first, a used one tagged `USES`; a link from one root
+into another is not followed as a subfolder. Other roots sit under a closed `OTHER COMPONENTS
+(n)` toggle. A pin beside a used or other root moves it between the two; pins are kept per repo
+in `~/.orchestrator/knowledge-pins.json` (`orchestrator/pinKnowledge`).
+
+A docs submodule (one holding a root, named in an `AGENTS.md` as `<path>/`, or with `doc` or
+`docs` in its path) that isn't checked out is fetched in the background with `git submodule
+update --init`, credentials as for the [git tools](../team-tools/git-tools.md); a failed fetch
+is retried after 5 minutes. `notes` (an amber box) say it is being fetched or why it failed, when
+its `origin/<branch>` is ahead as of its last fetch, when it is checked out at another commit than
+the repo pins, and when no root in it is own or used. `sources` gives each one's commit and date.
 
 ## Building the listing
 
@@ -31,9 +53,7 @@ its description (the first line after it), and its entries: list lines holding a
   else the link text; its summary comes from the `summary` header, else the entry's text. Only
   the first 4096 bytes of a page are read for this.
 - A target that does not exist is listed as missing; one outside the repo or with a URL scheme
-  is ignored.
-
-At most 3000 entries are returned; past that the answer is marked truncated.
+  is ignored. At most 3000 entries are returned; past that the answer is marked truncated.
 
 ## Reading a page
 
@@ -41,34 +61,27 @@ At most 3000 entries are returned; past that the answer is marked truncated.
 one page's Markdown. It refuses, with code `-32602`, a path that does not end `.md`, does not
 resolve (symlinks followed) to a file inside the repo, is a protected path, or is over 1,000,000
 bytes. A `repo` passes the same checks as choosing a repo; see
-[repositories, refused folders](../repositories/selection.md). Nothing here goes to a model.
+[repositories, refused folders](../repositories/selection.md).
 
 ## In the page
 
-- The pane opens each graph one level; a folder shows its entry count and toggles open.
-- A hide button beside refresh collapses the pane to a slim rail with a show button, and the
-  `KNOWLEDGE GRAPH` label and an accent dot while updates wait. The choice is kept in the browser
-  and survives a reload; the pane is expanded when nothing is stored.
-- The filter matches page titles, keywords and summaries, and lists up to 200 pages with their
-  folder.
-- The refresh button reads the repo again.
-- A page opens in a reader over the terminals: header keywords, the summary under the title,
-  headings, lists, tables, code and links. A link to another `.md` page opens it there, with
-  Back; an `http` or `https` link opens a new tab. Close or Escape returns to the terminals.
-- The reader builds page elements itself and never inserts a page's HTML.
+- The pane opens each own graph one level; a folder shows its entry count and toggles open.
+- A hide button beside refresh collapses the pane to a slim rail with a show button, the
+  `KNOWLEDGE GRAPH` label and an accent dot while updates wait. The choice is kept in the
+  browser; the pane is expanded when nothing is stored. Refresh reads the repo again.
+- The filter matches page titles, keywords and summaries, listing up to 200 pages.
+- A page opens in a reader over the terminals, built element by element (never a page's HTML):
+  a link to another `.md` page opens it there, with Back; an `http` or `https` link opens a new
+  tab. Close or Escape returns to the terminals.
 
 ## Reviewing updates
 
-Each graph's top folder shows the summed count of its pending updates, category folders show
-an accent dot, and updated pages show their title in medium-weight text with an accent dot
-beside it, with no row fill and no number, both in the tree and in the filter results. The dot
-hangs in the left margin, so titles stay aligned with their siblings. Folders holding updates
-open by themselves. A banner counts the updates with Approve all, which asks once to confirm.
+Each graph's top folder shows the summed count of its pending updates, category folders an
+accent dot, and updated pages a medium-weight title with an accent dot hanging in the left
+margin, in the tree and the filter results. Folders holding updates open by themselves. A banner counts the updates with Approve all, which asks once to confirm.
 Once Approve all succeeds, the pane collapses back to the category folders. The pane reloads
-every 15 seconds, so updates from the orchestrator appear on their own. While dev mode is open,
-the page also re-reads the Changes list every 4 seconds, drawer or not, except while hidden.
-Within a few seconds of an apply, whether the user's Apply or the orchestrator's, the list shows
-one more applied change, and the pane reloads and the open page is read again.
+every 15 seconds. While dev mode is open the page also re-reads the Changes list every 4
+seconds, except while hidden, so within seconds of any apply the pane and open page reload.
 
 In the reader, every block, list item or table row holding a line a pending update added is
 highlighted. A panel beside the page shows the update under the pointer, or the first one: its
@@ -77,14 +90,8 @@ With several updates on a page it also offers Approve page. Approving reloads bo
 the pane. See [changes, knowledge updates](../changes/knowledge-updates.md).
 
 Highlights match by line text, so an unchanged line identical to an added one is highlighted
-too.
-
-The highlights use the active provider's accent, so they follow the session's theme (Claude
-orange, ChatGPT green, Gemini blue, light or dark): the dots, the count badge, the bar beside
-a highlighted block, the Update chips and the approve buttons take the accent, with the theme's
-text-on-accent colour on filled ones. The banner and block tints are the accent at low
-strength. Page titles stay in the normal text colour, since the accent can be too pale to read
-as text on the light themes.
+too. They use the active provider's accent, following the session's theme (tints at low
+strength); page titles keep the normal text colour, as the accent can be too pale to read.
 
 ## See Also
 

@@ -37,6 +37,7 @@ import { closeHacker, hackerStatus, openHacker, pipeUpgrade, setHackerModel } fr
  *   GET  /bob-api/knowledge?repo=…                -> orchestrator/knowledge (the repo's knowledge graphs)
  *   POST /bob-api/knowledge/read   { repo, path } -> orchestrator/readKnowledge (one page's Markdown)
  *   POST /bob-api/knowledge/approve { repo, id? } -> orchestrator/approveKnowledge (one update, or all)
+ *   POST /bob-api/knowledge/pin { repo, root, value } -> orchestrator/pinKnowledge (show a graph as used, or not)
  *   GET  /bob-api/sessions                        -> orchestrator/sessions (dev-mode conversation history, and the changes each led to)
  *   POST /bob-api/sessions/excerpt { id }         -> orchestrator/sessionExcerpt (the conversation's text, through the security filter)
  *   POST /bob-api/sessions/summary { id, title, text } -> orchestrator/setSessionSummary
@@ -267,7 +268,7 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
       };
       const HACKER = ["/hacker/open", "/hacker/close", "/hacker/model"];
       const POSTS = [
-        "/call", "/security", "/changes/apply", "/changes/discard", "/repos/choose", "/repos/select", "/repos/browse", "/knowledge/read", "/knowledge/approve", "/approvals/decide",
+        "/call", "/security", "/changes/apply", "/changes/discard", "/repos/choose", "/repos/select", "/repos/browse", "/knowledge/read", "/knowledge/approve", "/knowledge/pin", "/approvals/decide",
         ...(dev ? ["/dev/restart"] : []), ...Object.keys(SKILL_METHODS), ...Object.keys(SESSION_METHODS), ...HACKER,
       ];
       if (req.method !== "POST" || !POSTS.includes(route)) return reply(404, { error: `No such route: ${req.method} /bob-api${route}` });
@@ -311,6 +312,10 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
       if (route === "/knowledge/approve") {
         const params = { repo: body.repo, ...(body.id ? { id: String(body.id) } : {}) };
         return reply(200, await rpc("orchestrator/approveKnowledge", params, ctl.signal));
+      }
+      if (route === "/knowledge/pin") {
+        const value = body.value === true || body.value === false ? body.value : null;
+        return reply(200, await rpc("orchestrator/pinKnowledge", { repo: body.repo, root: String(body.root ?? ""), value }, ctl.signal));
       }
       if (route === "/knowledge/read") return reply(200, await rpc("orchestrator/readKnowledge", { repo: body.repo, path: String(body.path ?? "") }, ctl.signal));
       if (route === "/hacker/close") {

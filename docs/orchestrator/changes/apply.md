@@ -11,7 +11,8 @@ review; see [knowledge updates](knowledge-updates.md). The record's status then 
 with the written files in `applied` and the number of page records in `knowledgeUpdates`, and
 only after that are the worktree and the `orchestrator/<id>` branch removed. A process stopped
 mid-cleanup leaves them behind; the server removes such leftovers of finished changes when it
-starts. An open change whose worktree is gone can't be applied, reviewed or shown: the error says
+starts. Submodule worktrees are removed first, each in its own repository. An open change whose
+worktree is gone can't be applied, reviewed or shown: the error says
 so (git alone would say `spawn git ENOENT`), and the change can be discarded.
 
 If the diff no longer applies because lines near its edits changed since the change was cut (the
@@ -21,6 +22,12 @@ needed it, and `apply_change` says so. The index is left alone (`git apply --3wa
 files with unstaged edits). Lines changed both ways, a file added or deleted on one side and edited
 on the other, or a binary edited both ways: nothing is written, and the error says so. Mode
 changes aren't carried by a merge. An empty diff cannot be applied.
+
+A change with submodule worktrees is applied per repository: the outer one's part in the user's
+checkout, each submodule's part in the user's checkout of that submodule. Every part is checked
+(`git apply --check`, else a merge planned) before any is written, so a part that can't go in,
+or a submodule no longer checked out, writes nothing anywhere. Its edits stay uncommitted in the
+submodule, on whatever commit it has checked out; `inSubmodules` lists them.
 
 ## Two ways in
 
@@ -42,7 +49,9 @@ The server refuses, writing nothing, when:
 On success the trace has `source: "git"`, `change_id`, `round`, `change_status: "applied"` and
 `files`, and the text names the files and says they are uncommitted. When the apply recorded
 knowledge-graph pages, the text adds a sentence saying N page(s) are highlighted until the user
-approves them.
+approves them. Edits in a submodule add one saying they are committed in that repository, on a
+branch of it, and reach other repositories through a pull request there; the git tools act on
+the outer repository only.
 
 ## Discarding
 

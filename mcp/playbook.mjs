@@ -25,6 +25,7 @@ export const PLAYBOOK = [
   "- A teammate that reaches its turn limit keeps its work and its context: continue it (implement_change or review_change with the same change_id, delegate with its task_id as follow_up) instead of starting over.",
   "- Cite file:line from the results. A citation the server marked as not holding up is not evidence — say so, or check it.",
   "- git: git_status shows the branch, how it stands against its upstream, and what is uncommitted; use it freely. Commit (git_commit), switch or create a branch (git_branch), pull (git_pull), push (git_push) or open a pull request (create_pull_request) only when the user asks for that in this conversation, never as a step of your own after a change. A push and a pull request wait for the user to allow them in the Orchestrator app: say that is what you are waiting for. Push to the default branch only when the user named it; for a pull request from it, create a branch first. Never claim a push or pull request happened before the tool said so, and give the user the link it returns.",
+  "- Knowledge-graph pages in a shared docs submodule (read_knowledge names it, such as sc-dev-docs) belong to that separate repository. When the user asks to commit or propose them, pass repository with the submodule's path to every git tool: git_status, then git_branch for a branch named after the work (the submodule is usually on a detached commit), git_commit, then create_pull_request to the docs repository's default branch. The product repository's own git_commit leaves the submodule's pointer out; move the pointer only when the user asks.",
 ].join("\n");
 
 const TEAM_TOOLS = [
@@ -94,9 +95,16 @@ The repository's knowledge graph is your map: code-traced documentation, a folde
  * pages that describe the code it changes true, in the same change, in the
  * graph's own format.
  */
-export function implementerKnowledgeNote(roots) {
+export function implementerKnowledgeNote(roots, submodules = [], used = []) {
+  const shared = submodules.filter((p) => roots.some((r) => r === p || r.startsWith(`${p}/`)));
   return [
     `This repository has a knowledge graph (code-traced documentation) at ${roots.join(", ")}. When you change code that a page describes, update that page in the same change, so the docs stay true. Use master_doc_plan.md's chunk table to find which folder documents a file, and the folder's overview.md to find the page.`,
+    ...(shared.length
+      ? [`${shared.join(", ")} is a git submodule shared with other repositories, checked out in your workspace: edit its pages in place like any other file. Update only this repository's component (${roots.join(", ")}), not other components' folders.`]
+      : []),
+    ...(used.length
+      ? [`This repository also uses ${used.join(", ")}: read them for context, and edit them only when you change the code they document.`]
+      : []),
     "Keep the format: every page except overview.md starts with three lines, <!-- title: T -->, <!-- keywords: 3-5 terms -->, <!-- summary: one sentence of at most 20 words -->, then # T on line 4. ASCII only, at most 100 lines, present tense. Exact names in backticks, as the code spells them. No repository paths or source file names outside master_doc_plan.md. Links read [keywords](relative/path.md). Pages end with ## See Also. A new page is listed in its folder's overview.md.",
     "Describe only what the code now does. If a page is wrong in a way your change does not touch, leave it and mention it in open_questions.",
   ].join("\n");

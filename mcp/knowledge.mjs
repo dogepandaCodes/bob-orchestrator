@@ -1,5 +1,7 @@
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { execFile, execFileSync } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isForbiddenPath } from "./redact.mjs";
 import { addUpdate, pendingUpdates } from "./kgupdates.mjs";
 
@@ -12,8 +14,25 @@ import { addUpdate, pendingUpdates } from "./kgupdates.mjs";
  *
  * A root is found two ways:
  *   - a folder holding both overview.md and master_doc_plan.md;
- *   - a link to `<folder>/overview.md` in the repo's AGENTS.md, where a docs
- *     repository keeps its Documentation Index.
+ *   - a link to `<folder>/overview.md` in the repo's AGENTS.md, or in an
+ *     AGENTS.md that one names (a product repo's AGENTS.md sends agents to
+ *     sc-dev-docs/AGENTS.md, whose Documentation Index links each component).
+ *
+ * Docs often live in a git submodule shared by several product repos, one
+ * component folder per repo (sc-dev-docs/lsf/<repo>/), and a repo may use
+ * more than its own (pac builds on cuf). Each root gets a role:
+ *   own    outside every submodule, or named after the repo: its plan maps
+ *          the repo's code to pages (every plan's paths are relative to its
+ *          own repo, so only these, and a used one in a submodule, map code);
+ *   used   linked from the repo's own AGENTS.md or its own docs, named after
+ *          one of the repo's submodules (whose folder its plan then maps), or
+ *          pinned by the user in the pane;
+ *   other  the rest of a shared docs repository.
+ * Own and used roots are trees in the pane; other ones are grouped, closed.
+ * The user's pins (~/.orchestrator/knowledge-pins.json) add a root as used or
+ * move one to other. A docs submodule that isn't checked out is fetched in
+ * the background (git submodule update --init); that, a failed fetch, and a
+ * pinned commit behind its branch are reported in `notes`.
  *
  * Read-only, and only Markdown inside the repo. The tree and pages go to the
  * page; the orchestrator reads the same graph through the read_knowledge tool.
@@ -116,8 +135,9 @@ function folderNode(repo, dir, depth, state) {
       continue;
     }
     if (basename(real) === "overview.md") {
-      // A folder's own index pointing at itself, a cycle, or too deep: nothing new to show.
-      if (dirname(real) === dir || depth >= MAX_TREE_DEPTH || state.folders.has(dirname(real))) continue;
+      // A folder's own index pointing at itself, a cycle, too deep, or another graph's root
+      // (pac's docs linking to cuf's): nothing new to show here.
+      if (dirname(real) === dir || depth >= MAX_TREE_DEPTH || state.folders.has(dirname(real)) || state.roots?.has(dirname(real))) continue;
       const child = folderNode(repo, dirname(real), depth + 1, state);
       if (!child.description && entrySummary) child.description = entrySummary;
       node.children.push(child);
@@ -163,50 +183,326 @@ function scanRoots(repo) {
   return found;
 }
 
-/** Folders whose overview.md the repo's AGENTS.md links to. */
-function indexedRoots(repo) {
-  const agents = join(repo, "AGENTS.md");
-  if (!existsSync(agents)) return [];
-  let text = "";
+const OVERVIEW_LINK = /\]\(([^)\s#]+\/overview\.md)\)/g;
+// A mention of another AGENTS.md, as a link, in backticks or bare: "read sc-dev-docs/AGENTS.md".
+const AGENTS_REF = /(?:^|[\s(`'"[])((?:\.{1,2}\/)?[\w.-]+(?:\/[\w.-]+)*\/AGENTS\.md)(?=$|[\s)`'".,;:])/gm;
+
+const readText = (file) => {
   try {
-    text = readFileSync(agents, "utf8");
+    return statSync(file).size <= MAX_PAGE_BYTES ? readFileSync(file, "utf8") : "";
   } catch {
-    return [];
+    return "";
   }
+};
+
+/**
+ * Folders whose overview.md an AGENTS.md links to: the repo's, every AGENTS.md
+ * it names, and each submodule's. Links resolve from the file that holds them.
+ * Also returns the AGENTS.md files read, relative to the repo.
+ */
+function indexedRoots(repo, subs) {
   const out = [];
-  for (const m of text.matchAll(/\]\(([^)\s#]+\/overview\.md)\)/g)) {
-    const real = realInside(repo, resolve(repo, m[1]));
-    if (real) out.push(dirname(real));
+  const read = [];
+  const queue = [join(repo, "AGENTS.md"), ...subs.map((s) => join(s.abs, "AGENTS.md"))];
+  const seen = new Set();
+  while (queue.length && seen.size < 20) {
+    const real = realInside(repo, queue.shift());
+    if (!real || seen.has(real)) continue;
+    seen.add(real);
+    const text = readText(real);
+    if (!text) continue;
+    read.push(posix(relative(repo, real)));
+    const dir = dirname(real);
+    const direct = !subs.some((s) => inside(real, s.abs));
+    for (const m of text.matchAll(OVERVIEW_LINK)) {
+      const target = realInside(repo, resolve(dir, m[1]));
+      if (target) out.push({ dir: dirname(target), direct });
+    }
+    for (const m of text.matchAll(AGENTS_REF)) queue.push(resolve(dir, m[1]));
   }
+  return { roots: out, agents: read };
+}
+
+/* ------------------------------------------------------------ submodules */
+
+const gitOut = (args, cwd) => {
+  try {
+    return execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+
+/** The repo's submodules, from .gitmodules: { name, path, abs, branch, checkedOut }. */
+function submodules(repo) {
+  const text = readText(join(repo, ".gitmodules"));
+  const subs = [];
+  let cur = null;
+  for (const line of text.split(/\r?\n/)) {
+    const head = /^\s*\[submodule\s+"([^"]+)"\s*\]/.exec(line);
+    if (head) {
+      cur = { name: head[1] };
+      subs.push(cur);
+      continue;
+    }
+    const kv = /^\s*(path|branch)\s*=\s*(.+?)\s*$/.exec(line);
+    if (cur && kv) cur[kv[1]] = kv[2];
+  }
+  return subs
+    .filter((s) => s.path && !isAbsolute(s.path))
+    .map((s) => {
+      const abs = resolve(repo, s.path);
+      return { ...s, abs, branch: s.branch || "main", checkedOut: existsSync(join(abs, ".git")) && Boolean(realInside(repo, abs)) };
+    })
+    .filter((s) => !relative(repo, s.abs).startsWith(".."));
+}
+
+const inside = (dir, parent) => dir === parent || dir.startsWith(parent + sep);
+const short = (sha) => sha.slice(0, 7);
+
+/** The names this repository goes by: its folder (the main checkout's, from a worktree too) and its origin's. */
+function repoNames(repo) {
+  const names = new Set([basename(repo)]);
+  const common = gitOut(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo);
+  if (common) names.add(basename(dirname(common)));
+  const origin = gitOut(["remote", "get-url", "origin"], repo);
+  if (origin) names.add(basename(origin.replace(/\/+$/, "")).replace(/\.git$/, ""));
+  return [...names].filter(Boolean).map((n) => n.toLowerCase());
+}
+
+/** Whether a component folder in a docs submodule is this repo's: named after it, or its plan names it. */
+function ownComponent(root, names) {
+  const folder = basename(root).toLowerCase();
+  if (names.some((n) => n === folder || n.endsWith(`-${folder}`) || n.endsWith(`_${folder}`))) return true;
+  const plan = readText(join(root, "master_doc_plan.md")).split(/\r?\n/).slice(0, 40).join("\n");
+  const named = /Repository\s+`([^`]+)`/i.exec(plan)?.[1]?.toLowerCase();
+  return Boolean(named && names.includes(basename(named).replace(/\.git$/, "")));
+}
+
+/** Where a graph's index files (each overview.md, and master_doc_plan.md) link: real paths of their .md targets. */
+function docLinks(root) {
+  const out = new Set();
+  let files = 0;
+  const walk = (dir, depth) => {
+    if (depth > MAX_SCAN_DEPTH || files > 400) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.isDirectory() && !e.name.startsWith(".")) walk(join(dir, e.name), depth + 1);
+      else if (e.isFile() && (e.name === "overview.md" || e.name === "master_doc_plan.md")) {
+        files++;
+        for (const m of readText(join(dir, e.name)).matchAll(/\]\(([^)\s#]+\.md)(?:#[^)]*)?\)/g)) {
+          if (!/^[a-z][a-z0-9+.-]*:/i.test(m[1])) out.add(resolve(dir, m[1]));
+        }
+      }
+    }
+  };
+  walk(root, 0);
   return out;
 }
 
-/** The folders where the repo's knowledge graphs start, shortest path first. */
-export function graphRoots(repoPath) {
-  const repo = realpathSync(repoPath);
-  return [...new Set([...scanRoots(repo), ...indexedRoots(repo)])]
-    .filter((root) => existsSync(join(root, "overview.md")))
-    .sort((a, b) => a.length - b.length || a.localeCompare(b));
+/* ------------------------------------------------------------- user pins */
+
+const PINS = join(process.env.ORCHESTRATOR_HOME || join(homedir(), ".orchestrator"), "knowledge-pins.json");
+
+function readPins() {
+  try {
+    const pins = JSON.parse(readFileSync(PINS, "utf8"));
+    return pins && typeof pins === "object" ? pins : {};
+  } catch {
+    return {};
+  }
 }
 
-/** Every knowledge graph in `repo`, each as a tree of folders and pages. */
+/**
+ * The user's say on a root in a repo: true shows it as a graph the repo uses,
+ * false moves it to the other components, null goes back to what the rules say.
+ * `root` is the root folder's path relative to the repo.
+ */
+export function setKnowledgePin(repoPath, root, value) {
+  const repo = realpathSync(repoPath);
+  const rel = String(root ?? "").trim();
+  if (!rel || !graphInfo(repo).roots.some((r) => r.rel === rel)) throw refuse(`${rel} isn't a knowledge graph root in this repository.`);
+  if (value !== true && value !== false && value !== null) throw refuse("value must be true, false or null.");
+  const pins = readPins();
+  const mine = { ...(pins[repo] ?? {}) };
+  if (value === null) delete mine[rel];
+  else mine[rel] = value;
+  if (Object.keys(mine).length) pins[repo] = mine;
+  else delete pins[repo];
+  mkdirSync(dirname(PINS), { recursive: true });
+  const tmp = `${PINS}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(pins, null, 2)}\n`);
+  renameSync(tmp, PINS);
+  return knowledgeGraphs(repo);
+}
+
+/* ------------------------------------------------- fetching a docs submodule */
+
+const FETCH_TIMEOUT = 3 * 60_000;
+const RETRY_AFTER = 5 * 60_000;
+// `${repo}\0${path}` -> { running } | { error, at }: one fetch at a time per submodule, in this process.
+const fetches = new Map();
+
+/**
+ * Starts `git submodule update --init` for a docs submodule that isn't checked
+ * out, unless one is running or failed in the last few minutes. git runs with
+ * the user's credentials and no terminal to ask on. → the fetch's state.
+ */
+function fetchSubmodule(repo, path) {
+  const key = `${repo}\0${path}`;
+  const cur = fetches.get(key);
+  if (cur?.running || (cur?.error && Date.now() - cur.at < RETRY_AFTER)) return cur;
+  const state = { running: true };
+  fetches.set(key, state);
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || "ssh -o BatchMode=yes" };
+  execFile("git", ["-c", "core.hooksPath=/dev/null", "submodule", "update", "--init", "--", path], { cwd: repo, env, timeout: FETCH_TIMEOUT }, (err, _out, stderr) => {
+    if (!err) fetches.delete(key);
+    else {
+      const why = String(stderr || err.message).trim().split("\n").filter(Boolean).slice(-2).join(" ");
+      fetches.set(key, { error: why || "git exited with an error", at: Date.now() });
+    }
+  });
+  return state;
+}
+
+/**
+ * What the repo's docs submodules say about the docs: one per submodule that
+ * holds a graph, an AGENTS.md names, or is named like docs. Where it is
+ * pinned, and notes for the user and the agents. One not checked out is fetched.
+ */
+function docsSources(repo, subs, roots, agentsText) {
+  const sources = [];
+  const notes = [];
+  for (const s of subs) {
+    const rel = posix(relative(repo, s.abs));
+    const holds = roots.some((r) => inside(r.dir, s.abs));
+    const named = new RegExp(`(?:^|[\\s(\`'"[])(?:\\./)?${rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`, "m").test(agentsText);
+    if (!holds && !named && !/docs?\b/i.test(rel)) continue;
+    if (!s.checkedOut || !readdirSync(s.abs).length) {
+      const fetch = fetchSubmodule(repo, rel);
+      notes.push(
+        fetch.running
+          ? `Fetching the ${rel} submodule (\`git submodule update --init ${rel}\`); its pages appear here when it finishes.`
+          : `${rel} is a git submodule that isn't checked out, and fetching it failed: ${fetch.error}. git runs without a terminal, so it needs credentials it can use unasked (an ssh key in the ssh agent, or a credential helper). Orchestrator tries again in a few minutes; or run \`git submodule update --init ${rel}\` in the repository.`,
+      );
+      continue;
+    }
+    const head = gitOut(["rev-parse", "HEAD"], s.abs);
+    if (!head) continue;
+    const pinned = gitOut(["ls-tree", "HEAD", "--", rel], repo).split(/\s+/)[2] ?? "";
+    const date = gitOut(["log", "-1", "--format=%cs", head], s.abs);
+    const upstream = `origin/${s.branch}`;
+    const behind = Number(gitOut(["rev-list", "--count", `${head}..${upstream}`], s.abs)) || 0;
+    sources.push({ path: rel, commit: short(head), date, pinned: pinned ? short(pinned) : null, behind, branch: s.branch });
+    if (pinned && pinned !== head) {
+      notes.push(
+        `${rel} is checked out at ${short(head)}, not at the commit this repository pins (${short(pinned)}), and the pages shown are from ${short(head)}. ` +
+          `Commit the new ${rel} pointer to keep it, or run \`git submodule update ${rel}\` to go back.`,
+      );
+    }
+    if (behind) {
+      notes.push(
+        `${rel} is at ${short(head)}${date ? ` (${date})` : ""}, ${behind} commit${behind === 1 ? "" : "s"} behind ${upstream} as of its last fetch, so newer pages aren't here. ` +
+          `\`git submodule update --remote ${rel}\`, then committing the new pointer, brings them in.`,
+      );
+    }
+    if (holds && !roots.some((r) => inside(r.dir, s.abs) && r.role !== "other")) {
+      notes.push(`None of ${rel}'s components is named after this repository or linked from it, so they are all under other components. Pin the ones this repository uses to show them as graphs.`);
+    }
+  }
+  return { sources, notes };
+}
+
+const ROLE_ORDER = { own: 0, used: 1, other: 2 };
+
+/**
+ * The repo's graphs and where they come from: roots as { dir, rel, sub, role,
+ * why, pinned, codeAt } (codeAt: the folder, relative to the repo, whose code
+ * the root's plan maps, or null), own first, then used, then other; the docs
+ * submodules; and notes.
+ */
+function graphInfo(repo) {
+  const subs = submodules(repo);
+  const indexed = indexedRoots(repo, subs);
+  const names = repoNames(repo);
+  const pins = readPins()[repo] ?? {};
+  const direct = new Set(indexed.roots.filter((r) => r.direct).map((r) => r.dir));
+  const dirs = [...new Set([...scanRoots(repo), ...indexed.roots.map((r) => r.dir)])].filter((root) => existsSync(join(root, "overview.md")));
+  const roots = dirs.map((dir) => {
+    const sub = subs.find((s) => inside(dir, s.abs));
+    const rel = posix(relative(repo, dir)) || ".";
+    const own = !sub || ownComponent(dir, names);
+    // A code submodule named like the component: its plan's paths start at that submodule's folder.
+    const codeSub = !own ? subs.find((s) => s !== sub && basename(s.abs).toLowerCase() === basename(dir).toLowerCase()) : null;
+    let role = own ? "own" : codeSub || direct.has(dir) ? "used" : "other";
+    let why = own ? (sub ? "named after this repository" : "in this repository") : codeSub ? `named after the ${posix(relative(repo, codeSub.abs))} submodule` : direct.has(dir) ? "linked from this repository's AGENTS.md" : "";
+    return { dir, rel, sub: sub ? posix(relative(repo, sub.abs)) : null, role, why, codeAt: own ? "" : codeSub ? `${posix(relative(repo, codeSub.abs))}/` : null };
+  });
+  // Components the repo's own docs link to are ones it uses.
+  const linked = roots.filter((r) => r.role === "own").flatMap((r) => [...docLinks(r.dir)]);
+  for (const r of roots) {
+    if (r.role === "other" && linked.some((f) => inside(f, r.dir))) Object.assign(r, { role: "used", why: "linked from this repository's own docs" });
+  }
+  for (const r of roots) {
+    if (pins[r.rel] === true && r.role !== "own") Object.assign(r, { role: "used", why: "pinned by you", pinned: true });
+    else if (pins[r.rel] === false) Object.assign(r, { role: "other", why: "unpinned by you", pinned: false, codeAt: null });
+  }
+  roots.sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.dir.length - b.dir.length || a.dir.localeCompare(b.dir));
+  const agentsText = indexed.agents.map((f) => readText(join(repo, f))).join("\n");
+  return { roots, ...docsSources(repo, subs, roots, agentsText) };
+}
+
+/** The folders where the repo's knowledge graphs start: its own first, then shortest path first. */
+export function graphRoots(repoPath) {
+  return graphInfo(realpathSync(repoPath)).roots.map((r) => r.dir);
+}
+
+/** The folders of the repo's own graphs: what its code maps to and its implementer keeps true. */
+export function ownGraphRoots(repoPath) {
+  return graphInfo(realpathSync(repoPath)).roots.filter((r) => r.role === "own").map((r) => r.dir);
+}
+
+/** The folders of the graphs the repo uses besides its own: for reading, and kept true when their code changes. */
+export function usedGraphRoots(repoPath) {
+  return graphInfo(realpathSync(repoPath)).roots.filter((r) => r.role === "used").map((r) => r.dir);
+}
+
+/**
+ * Every knowledge graph in `repo`, each as a tree of folders and pages with
+ * its `role` (own, used, other; other ones also `other: true`), `root` (its
+ * folder, relative to the repo), `why` and the user's `pin` if any; own first. `sources`: the docs submodules and the commit their pages
+ * are from; `notes`: what the user should know about them.
+ */
 export function knowledgeGraphs(repoPath) {
   const repo = realpathSync(repoPath);
-  const roots = graphRoots(repo);
+  const info = graphInfo(repo);
   const pending = new Map();
   for (const u of pendingUpdates(repo)) pending.set(u.file, (pending.get(u.file) ?? 0) + 1);
-  const state = { nodes: 0, truncated: false, folders: new Set(), pending };
+  const state = { nodes: 0, truncated: false, folders: new Set(), pending, roots: new Set(info.roots.map((r) => r.dir)) };
   const graphs = [];
-  for (const root of roots) {
+  for (const root of info.roots) {
     // A root another graph already reaches is shown there, not twice.
-    if (state.folders.has(root) || !existsSync(join(root, "overview.md"))) continue;
-    graphs.push(folderNode(repo, root, 0, state));
+    if (state.folders.has(root.dir)) continue;
+    const node = folderNode(repo, root.dir, 0, state);
+    graphs.push({ ...node, role: root.role, root: root.rel, ...(root.why ? { why: root.why } : {}), ...(root.pinned !== undefined ? { pinned: root.pinned } : {}), ...(root.role === "other" ? { other: true } : {}) });
     if (state.nodes >= MAX_NODES) {
       state.truncated = true;
       break;
     }
   }
-  return { repo, graphs, truncated: state.truncated, pending: graphs.reduce((n, g) => n + (g.pending ?? 0), 0) };
+  return {
+    repo,
+    graphs,
+    truncated: state.truncated,
+    pending: graphs.reduce((n, g) => n + (g.pending ?? 0), 0),
+    sources: info.sources,
+    notes: info.notes,
+  };
 }
 
 /** One page's Markdown, by its path relative to the repo. */
@@ -231,10 +527,19 @@ export function readKnowledgePage(repoPath, relPath) {
 
 const MAX_INDEX_ENTRIES = 500;
 
-/** The graph as the orchestrator reads it first: every folder and page, with its summary. */
+/**
+ * The graph as the orchestrator reads it first: every folder and page of the
+ * repo's own graphs, with summaries, then each other component's entry page.
+ */
 export function knowledgeIndexText(repoPath) {
-  const { repo, graphs } = knowledgeGraphs(repoPath);
-  if (!graphs.length) return `No knowledge graph in ${repo}: no folder holds overview.md with master_doc_plan.md, and AGENTS.md links to none.`;
+  const { repo, graphs, sources, notes } = knowledgeGraphs(repoPath);
+  const about = [
+    ...sources.map((s) => `Pages under ${s.path}/ come from the ${s.path} submodule at ${s.commit}${s.date ? ` (${s.date})` : ""}, a separate repository; edits to them land in the user's checkout of it.`),
+    ...notes.map((n) => `Note: ${n}`),
+  ];
+  if (!graphs.length) {
+    return [`No knowledge graph in ${repo}: no folder holds overview.md with master_doc_plan.md, and no AGENTS.md links to one.`, ...about].join("\n");
+  }
   const lines = [];
   let entries = 0;
   const walk = (node, depth) => {
@@ -249,13 +554,20 @@ export function knowledgeIndexText(repoPath) {
       }
     }
   };
-  for (const g of graphs) {
-    lines.push(`# ${g.title} (${g.path})${g.description ? `\n${g.description}` : ""}`);
+  for (const g of graphs.filter((g) => !g.other)) {
+    const role = g.role === "used" ? ` -- a graph this repository uses (${g.why}), not its own: edit it only when changing the code it documents` : "";
+    lines.push(`# ${g.title} (${g.path})${role}${g.description ? `\n${g.description}` : ""}`);
     walk(g, 0);
   }
   if (entries > MAX_INDEX_ENTRIES) lines.push(`(Only the first ${MAX_INDEX_ENTRIES} entries are listed; read a folder's overview.md for the rest.)`);
+  const others = graphs.filter((g) => g.other);
+  if (others.length) {
+    lines.push("", "# Other components (other repositories' docs; read their overview.md when a task crosses into them)");
+    for (const g of others) lines.push(`- ${g.title} (${g.path})${g.description ? ` -- ${g.description}` : ""}`);
+  }
   return [
     `Knowledge graph of ${repo}: code-traced documentation. Read the pages a task touches with read_knowledge and a path; the code wins where they disagree.`,
+    ...about,
     "",
     ...lines,
   ].join("\n");
@@ -307,20 +619,24 @@ const matches = (file, pattern) => {
 /**
  * For a change's files (relative to the repository root): the graph pages it
  * updated, and the graph folders that document its code files but got no
- * page update. Null when the repo has no graph.
+ * page update, by the repo's own graphs' plans only. Null when the repo has
+ * no graph.
  */
 export function knowledgeCoverage(repoTop, files) {
   const top = realpathSync(repoTop);
-  const roots = graphRoots(top);
-  if (!roots.length) return null;
+  const info = graphInfo(top).roots;
+  if (!info.length) return null;
+  const roots = info.map((r) => r.dir);
   const inGraph = (f) => f.endsWith(".md") && roots.some((r) => join(top, f).startsWith(r + sep));
   const updated = files.filter(inGraph);
   const code = files.filter((f) => !inGraph(f));
-  const rules = roots.flatMap(planMapping);
+  const rules = info
+    .filter((r) => r.codeAt !== null && r.role !== "other")
+    .flatMap((r) => planMapping(r.dir).map((rule) => ({ ...rule, pattern: r.codeAt + rule.pattern })));
   const folders = [...new Set(code.flatMap((f) => rules.filter((r) => matches(f, r.pattern)).map((r) => r.folder)))];
   const stale = folders.filter((folder) => !updated.some((f) => join(top, f).startsWith(folder + sep)));
   return {
-    roots: roots.map((r) => posix(relative(top, r)) || "."),
+    roots: info.filter((r) => r.codeAt !== null && r.role !== "other").map((r) => r.rel),
     updated,
     stale: stale.map((f) => posix(relative(top, f))),
   };
@@ -329,7 +645,7 @@ export function knowledgeCoverage(repoTop, files) {
 /** The coverage as one line for the implementer's result and the reviewer's prompt. */
 export function coverageText(cov) {
   if (!cov) return "";
-  const parts = [`Knowledge graph (${cov.roots.join(", ")}):`];
+  const parts = [`Knowledge graph (${cov.roots.join(", ") || "no component of this repository's own"}):`];
   parts.push(cov.updated.length ? `pages updated in this change: ${cov.updated.join(", ")}.` : "no page updated in this change.");
   if (cov.stale.length) {
     parts.push(`The changed code maps (by master_doc_plan.md) to ${cov.stale.join(", ")}, where no page was updated; check whether they now describe the code wrongly.`);

@@ -12,7 +12,9 @@ One block of rules for every orchestrator model:
   reviewer checks it.
 - Work starts from the repo's knowledge graph: `read_knowledge` for the index, then the pages
   the request touches, whose paths go into each teammate's task. The code wins where they
-  disagree.
+  disagree. Pages in a shared docs submodule are committed and proposed there, with `repository`
+  on every git tool: a branch, a commit, a pull request to the docs repository; the product
+  repo's pointer moves only when the user asks.
 - Route questions go to `list_endpoints`, `search_endpoints` and `diff_route` first.
 - Code questions are split into independent parts, one `delegate` explorer call each, in the same
   turn.
@@ -78,6 +80,10 @@ For a repository with a knowledge graph, the first round's prompt to the impleme
 - Follow the page format: three header comments, ASCII only, at most 100 lines, a `## See Also`
   section, and a new page listed in its folder's `overview.md`.
 - Leave an unrelated wrong page alone and mention it in `open_questions`.
+- When a root is in a submodule the change has a worktree of: that it is a shared submodule
+  checked out in the workspace, and to edit only this repo's component.
+- When the repo uses other graphs (see [dev mode, knowledge graph](../dev-mode/knowledge-graph.md)):
+  read them for context, and edit them only when changing the code they document.
 
 ## See Also
 

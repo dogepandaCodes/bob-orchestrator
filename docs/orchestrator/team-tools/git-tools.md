@@ -20,6 +20,20 @@ like every tool.
 The playbook allows every tool but `git_status` only when the user asked for it in the
 conversation; see [playbook](playbook.md).
 
+## Submodules
+
+Every tool also takes `repository`, the path of one of the repository's submodules (from
+`.gitmodules`), such as the shared docs repository holding the knowledge graph (`sc-dev-docs`).
+The tool then runs in that checked-out submodule: its branch, commits, remote, default branch
+and pull requests, with the same refusals and the same approval, and its trace meta carries
+`repository`. A name that isn't a submodule is refused with the list of them; one not checked
+out, with the `git submodule update --init` that fetches it. In a submodule, `git_status` adds
+how far `HEAD` is behind the remote's default branch; in the outer repository it lists the
+submodules, marking ones with changes or new commits and ones not checked out. A commit of the
+whole outer folder leaves submodule pointers out and names them, like credentials files; a
+pointer is committed only when named in `files`. So docs committed on a branch of the docs
+repository are never pinned by accident before their pull request merges.
+
 ## What each refuses
 
 | Situation | Result |

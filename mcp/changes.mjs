@@ -14,6 +14,13 @@ import { recordAppliedChange } from "./knowledge.mjs";
  *   ~/.orchestrator/changes/<id>.json    what the change is and where it stands
  *   ~/.orchestrator/worktrees/<id>/      the Implementer's copy
  *
+ * A submodule the user has checked out, such as a shared docs repository
+ * (sc-dev-docs) that holds the knowledge graph, gets a worktree of its own
+ * inside the copy, cut from the user's checkout of it: a new worktree's
+ * submodules are otherwise empty folders. Its edits are committed, diffed and
+ * applied in that repository, with paths shown from the outer repository's
+ * root, and land in the user's checkout of the submodule.
+ *
  * State is on disk, not in memory, so every copy of this server — Claude
  * Code's and the web app's — sees the same changes.
  */
@@ -152,6 +159,30 @@ async function workingState(top) {
   }
 }
 
+/** The paths of the submodules checked out at `top` (not nested ones): the user's own checkouts. */
+async function checkedOutSubmodules(top) {
+  let out = "";
+  try {
+    out = await git(["submodule", "status"], top);
+  } catch {
+    return [];
+  }
+  return out
+    .split("\n")
+    .map((l) => /^[ +U]([0-9a-f]{7,}) (.+?)(?: \(.*\))?$/.exec(l)?.[2])
+    .filter((p) => p && !isAbsolute(p) && !p.split("/").includes("..") && existsSync(join(top, p, ".git")));
+}
+
+/**
+ * Where a change's edits are, one entry per repository: the outer one, then
+ * each submodule worktree. `prefix` is the submodule's path, which its paths
+ * are shown under; the outer repository's diff leaves submodule paths out.
+ */
+const parts = (change) => [
+  { prefix: "", worktree: change.worktree, repo: change.repo, base: change.base, skip: (change.subs ?? []).map((s) => `:(exclude,top)${s.path}`) },
+  ...(change.subs ?? []).map((s) => ({ prefix: `${s.path}/`, worktree: s.worktree, repo: join(change.repo, s.path), base: s.base, skip: [] })),
+];
+
 /**
  * Cuts a worktree from the working state at `repo`, untracked files included
  * (see workingState). `origin` is the conversation that asked for it,
@@ -168,9 +199,21 @@ export async function createChange(repo, task, origin = null) {
   mkdirSync(WORKTREES, { recursive: true });
   await git(["worktree", "add", "-q", "-b", branch, worktree, base], top);
 
-  const links = await escapingLinks(worktree);
+  const subs = [];
+  for (const path of await checkedOutSubmodules(top)) {
+    const wt = join(worktree, path);
+    try {
+      const subBase = await workingState(join(top, path));
+      await git(["worktree", "add", "-q", "--detach", wt, subBase], join(top, path));
+      subs.push({ path, worktree: wt, base: subBase });
+    } catch (e) {
+      process.stderr.write(`[orchestrator] submodule ${path} left empty in change ${id}: ${e.message}\n`);
+    }
+  }
+
+  const links = (await Promise.all([escapingLinks(worktree), ...subs.map((s) => escapingLinks(s.worktree))])).flat();
   if (links.length) {
-    await removeWorktree({ repo: top, worktree, branch });
+    await removeWorktree({ repo: top, worktree, branch, subs });
     throw new Error(`The repository has symlinks that point outside it (${links.slice(0, 3).join(", ")}), so edits could escape the copy. Not running the Implementer here.`);
   }
 
@@ -183,6 +226,7 @@ export async function createChange(repo, task, origin = null) {
     worktree,
     branch,
     base,
+    subs,
     task,
     origin,
     status: "open",
@@ -195,18 +239,21 @@ export async function createChange(repo, task, origin = null) {
 
 /** Commits whatever the Implementer left, so each round is its own step on the branch. */
 export async function commitRound(change, round) {
-  await git(["add", "-A"], change.worktree);
-  const pending = (await git(["status", "--porcelain"], change.worktree)).trim();
-  if (!pending) return false;
-  await git(
-    ["-c", "user.name=Orchestrator", "-c", "user.email=orchestrator@localhost", "commit", "-q", "--no-verify", "-m", `Implementer round ${round}`],
-    change.worktree,
-  );
-  return true;
+  let committed = false;
+  for (const p of parts(change)) {
+    await git(["add", "-A", "--", ".", ...p.skip], p.worktree);
+    if (!(await git(["diff", "--cached", "--name-only"], p.worktree)).trim()) continue;
+    await git(
+      ["-c", "user.name=Orchestrator", "-c", "user.email=orchestrator@localhost", "commit", "-q", "--no-verify", "-m", `Implementer round ${round}`],
+      p.worktree,
+    );
+    committed = true;
+  }
+  return committed;
 }
 
 /** The commit the change is at now: what a review saw, and what an apply must match. */
-export const changeHead = async (change) => (await git(["rev-parse", "HEAD"], change.worktree)).trim();
+export const changeHead = async (change) => (await Promise.all(parts(change).map((p) => git(["rev-parse", "HEAD"], p.worktree)))).map((h) => h.trim()).join(",");
 
 /** The whole change against the state it was cut from. */
 export async function diffChange(change, paths = []) {
@@ -218,12 +265,25 @@ export async function diffChange(change, paths = []) {
     );
   }
   // `paths`: only these files (show_change); none, the whole change.
-  const only = paths.length ? ["--", ...paths] : [];
-  const [patch, numstat] = await Promise.all([
-    git(["diff", "--binary", change.base, "HEAD", ...only], change.worktree),
-    git(["diff", "--numstat", change.base, "HEAD", ...only], change.worktree),
-  ]);
-  const files = numstat
+  const all = parts(change);
+  const owner = (path) => all.findLast((p) => !p.prefix || `${path.replace(/\/*$/, "")}/`.startsWith(p.prefix));
+  const results = await Promise.all(
+    all.map(async (p) => {
+      const mine = paths.filter((f) => owner(f) === p).map((f) => f.slice(p.prefix.length) || ".");
+      if (paths.length && !mine.length) return { patch: "", numstat: "" };
+      const only = ["--", ...(mine.length ? mine : ["."]), ...p.skip];
+      const prefixes = p.prefix ? [`--src-prefix=a/${p.prefix}`, `--dst-prefix=b/${p.prefix}`] : [];
+      const [patch, numstat] = await Promise.all([
+        git(["diff", "--binary", ...prefixes, p.base, "HEAD", ...only], p.worktree),
+        git(["diff", "--numstat", p.base, "HEAD", ...only], p.worktree),
+      ]);
+      return { patch, numstat: numstat.replace(/^(\S+\t\S+\t)/gm, `$1${p.prefix}`) };
+    }),
+  );
+  const patch = results.map((r) => r.patch).filter(Boolean).join("");
+  const files = results
+    .map((r) => r.numstat)
+    .join("\n")
     .trim()
     .split("\n")
     .filter(Boolean)
@@ -240,6 +300,16 @@ export async function diffChange(change, paths = []) {
 }
 
 async function removeWorktree(change) {
+  // Submodule worktrees first: git won't remove a worktree with one inside.
+  for (const s of change.subs ?? []) {
+    const src = join(change.repo, s.path);
+    try {
+      await git(["worktree", "remove", "--force", s.worktree], src);
+    } catch {
+      rmSync(s.worktree, { recursive: true, force: true });
+      await git(["worktree", "prune"], src).catch(() => {});
+    }
+  }
   try {
     await git(["worktree", "remove", "--force", change.worktree], change.repo);
   } catch {
@@ -292,10 +362,13 @@ async function mergeFile(mine, base, theirs) {
  * added or deleted on one side and edited on the other, or binary and edited
  * both ways, and nothing is written. Unlike `git apply --3way` it leaves the
  * index alone, so unstaged edits in those files don't stop it. Content only:
- * a mode change is not carried. → the paths that needed merging, or null.
+ * a mode change is not carried. One repository of the change (see parts) →
+ * { writes, merged: the paths that needed merging }, or null. Writes nothing:
+ * writeMerge does, once every repository's part can go in.
  */
-async function mergeInto(change) {
-  const listing = await git(["diff", "--name-status", "--no-renames", "-z", change.base, "HEAD"], change.worktree);
+async function planMerge(part) {
+  const change = part;
+  const listing = await git(["diff", "--name-status", "--no-renames", "-z", change.base, "HEAD", "--", ".", ...part.skip], change.worktree);
   const fields = listing.split("\0").filter(Boolean);
   const blob = (rev, path) => gitBytes(["show", `${rev}:${path}`], change.worktree);
   const same = (a, b) => (a === null ? b === null : b !== null && a.equals(b));
@@ -317,8 +390,12 @@ async function mergeInto(change) {
     const out = await mergeFile(mine, base, theirs);
     if (!out) return null;
     writes.push([target, out]);
-    merged.push(path);
+    merged.push(part.prefix + path);
   }
+  return { writes, merged };
+}
+
+function writeMerge({ writes }) {
   for (const [target, content] of writes) {
     if (content === null) rmSync(target, { force: true });
     else {
@@ -326,25 +403,42 @@ async function mergeInto(change) {
       writeFileSync(target, content);
     }
   }
-  return merged;
 }
 
 export async function applyChange(id) {
   const change = openChange(id);
   const { patch, files } = await diffChange(change);
   if (!patch.trim()) throw new Error("The change is empty — there is nothing to apply.");
-  let merged = [];
-  try {
-    await git(["apply", "--whitespace=nowarn", "-"], change.repo, patch);
-  } catch (e) {
-    // git apply writes nothing when it fails; merging file by file goes through unless the same lines changed.
-    merged = await mergeInto(change).catch(() => null);
-    if (!merged) {
-      throw new Error(
-        `It no longer applies: lines it changes were also changed since it was made (${e.message}). ` +
-          "Nothing was written. It stays under Changes in the app to merge by hand, or the team can redo it on top of the current files.",
-      );
+  // Each repository's part (the outer one, each submodule) is checked first,
+  // so a part that can't go in stops the apply before anything is written.
+  const steps = [];
+  for (const p of parts(change)) {
+    const own = await git(["diff", "--binary", p.base, "HEAD", "--", ".", ...p.skip], p.worktree);
+    if (!own.trim()) continue;
+    if (p.prefix && !existsSync(join(p.repo, ".git"))) {
+      throw new Error(`Its edits to ${p.prefix} can't be applied: that submodule isn't checked out in the repository anymore. Nothing was written.`);
     }
+    try {
+      await git(["apply", "--check", "--whitespace=nowarn", "-"], p.repo, own);
+      steps.push({ patch: own, repo: p.repo });
+    } catch (e) {
+      // Merging file by file goes through unless the same lines changed.
+      const plan = await planMerge(p).catch(() => null);
+      if (!plan) {
+        throw new Error(
+          `It no longer applies: lines it changes${p.prefix ? ` in ${p.prefix}` : ""} were also changed since it was made (${e.message}). ` +
+            "Nothing was written. It stays under Changes in the app to merge by hand, or the team can redo it on top of the current files.",
+        );
+      }
+      steps.push({ plan });
+    }
+  }
+  const merged = [];
+  for (const step of steps) {
+    if (step.plan) {
+      writeMerge(step.plan);
+      merged.push(...step.plan.merged);
+    } else await git(["apply", "--whitespace=nowarn", "-"], step.repo, step.patch);
   }
   // Every knowledge-graph page the change touched waits, highlighted, for the user's review.
   let knowledgeUpdates = 0;
@@ -355,7 +449,11 @@ export async function applyChange(id) {
   }
   // The change is in the user's files: say so before the cleanup, which an
   // interrupted process could leave half done (tidyChanges finishes it).
-  const done = updateChange(change, { status: "applied", applied: files.map((f) => f.file), merged, knowledgeUpdates });
+  // Edits in a submodule are uncommitted in the user's checkout of that repository, to commit there.
+  const inSubmodules = (change.subs ?? [])
+    .map((s) => ({ path: s.path, files: files.map((f) => f.file).filter((f) => f.startsWith(`${s.path}/`)) }))
+    .filter((s) => s.files.length);
+  const done = updateChange(change, { status: "applied", applied: files.map((f) => f.file), merged, knowledgeUpdates, inSubmodules });
   await removeWorktree(change).catch((e) => process.stderr.write(`[orchestrator] worktree of ${change.id} left for later: ${e.message}\n`));
   return done;
 }
