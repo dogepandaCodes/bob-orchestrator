@@ -13,6 +13,7 @@
 | `node_modules/ws` | All but Markdown |
 | `node_modules/node-pty` | `package.json`, `binding.gyp`, `LICENSE`, `scripts/`, `src/unix/`, `lib/**/*.js` (no tests), and the macOS builds |
 | `node_modules/node-addon-api` | All but Markdown, to build node-pty |
+| `node_modules/@xterm/headless`, `node_modules/@xterm/addon-serialize` | `package.json`, `LICENSE` and the built `lib*/` code: each pane's screen, which the terminal host loads as it starts |
 | `package.json` | Written for the copy: names node-pty and ws, so `npm rebuild node-pty` finds them |
 
 The version is the first 16 hex digits of a SHA-256 over every file's name, mode and bytes, so the

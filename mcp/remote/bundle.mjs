@@ -6,9 +6,11 @@ import { fileURLToPath } from "node:url";
 import { tarGz } from "./tar.mjs";
 
 /**
- * What a remote host gets: this code's server side (mcp/), and the three
- * packages it loads at run time: ws (the terminal host's WebSocket), node-pty
- * (its terminals) and node-addon-api (to build node-pty there). node-pty goes
+ * What a remote host gets: this code's server side (mcp/), and the packages
+ * it loads at run time: ws (the terminal host's WebSocket), node-pty (its
+ * terminals), node-addon-api (to build node-pty there), and @xterm/headless
+ * with @xterm/addon-serialize (each pane's screen, kept for a reconnect).
+ * test/remote.test.mjs checks every package mcp/ imports is here. node-pty goes
  * as source plus the Mac builds; on Linux it is built on the host, since it
  * ships no Linux build. The page is not sent: it stays on this machine.
  *
@@ -60,6 +62,12 @@ function sources() {
         (rel.startsWith("lib/") && rel.endsWith(".js") && !rel.endsWith(".test.js")),
     },
     { dir: packageDir("node-addon-api", ptyRequire), as: "node_modules/node-addon-api", keep: (rel) => !/\.md$/i.test(rel) },
+    // Plain JavaScript, no dependencies: the package file, the licence and the built code.
+    ...["@xterm/headless", "@xterm/addon-serialize"].map((name) => ({
+      dir: packageDir(name),
+      as: `node_modules/${name}`,
+      keep: (rel) => rel === "package.json" || rel === "LICENSE" || /^lib[^/]*\/[^/]+\.m?js$/.test(rel),
+    })),
   ];
 }
 

@@ -4,7 +4,7 @@
 // is never run.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -24,7 +24,7 @@ after(() => {
 
 const { parseHosts, parseDestination } = await import("../mcp/remote/sshconfig.mjs");
 const { tarGz } = await import("../mcp/remote/tar.mjs");
-const { serverBundle } = await import("../mcp/remote/bundle.mjs");
+const { ROOT, serverBundle } = await import("../mcp/remote/bundle.mjs");
 const { explainSshFailure, nodeIsRecent, parseMarks, promptKind } = await import("../mcp/remote/connection.mjs");
 const { createApi } = await import("../mcp/web/api.mjs");
 const { listFolder } = await import("../mcp/workspace.mjs");
@@ -92,6 +92,30 @@ test("the server bundle carries the agent and its packages, and never this machi
     assert.ok(names.has(need), need);
   }
   assert.ok(![...names].some((n) => /\.local\.json|prebuilds\/win32|third_party|\.map$/.test(n)), "nothing for other systems or this machine");
+});
+
+test("the server bundle carries every package the server side imports, so the terminal host starts on a host", () => {
+  const names = new Set(serverBundle().files.map((f) => f.name));
+  const imported = new Set();
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.m?js$/.test(e.name)) {
+        for (const m of readFileSync(p, "utf8").matchAll(/(?:from |import\(|require\()\s*["']([^"'./][^"']*)["']/g)) {
+          if (m[1].startsWith("node:")) continue;
+          imported.add(m[1].match(/^(@[^/]+\/[^/]+|[^/]+)/)[1]);
+        }
+      }
+    }
+  };
+  walk(join(ROOT, "mcp"));
+  // Names in an AppleScript-from-JavaScript string (the Mac folder dialog), not imports.
+  for (const name of ["AppKit", "stdlib"]) imported.delete(name);
+  assert.ok(imported.has("@xterm/headless"));
+  for (const name of imported) assert.ok(names.has(`node_modules/${name}/package.json`), `${name} is imported under mcp/ but not sent to a host`);
+  const main = (name) => JSON.parse(serverBundle().files.find((f) => f.name === `node_modules/${name}/package.json`).data).main;
+  for (const name of ["@xterm/headless", "@xterm/addon-serialize"]) assert.ok(names.has(`node_modules/${name}/${main(name)}`), `${name}'s main file`);
 });
 
 test("the agent's progress lines and ssh's questions are read", () => {
