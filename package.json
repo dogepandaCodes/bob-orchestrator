@@ -2,7 +2,7 @@
   "name": "figma-make-app",
   "productName": "Orchestrator",
   "private": true,
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Lead a team of Bob agents in your own repositories",
   "main": "desktop/main.mjs",
   "type": "module",
