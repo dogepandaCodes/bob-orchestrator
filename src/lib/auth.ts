@@ -110,6 +110,13 @@ if (supabase) {
     });
 }
 
+/**
+ * The project's email sender refused the address: Supabase says "Error sending confirmation email"
+ * (a new account) or "... magic link email". A test sender such as Resend's onboarding@resend.dev
+ * reaches only its own account's address, so every new address fails until a domain is verified.
+ */
+export const EMAIL_UNSENT = "Orchestrator couldn't email a code to this address: its email sender doesn't reach new addresses yet.";
+
 /** Supabase's wording, made into something a person can act on. */
 function friendly(error: AuthError): string {
   const m = error.message;
@@ -119,6 +126,7 @@ function friendly(error: AuthError): string {
   if (/email address not authorized/i.test(m)) {
     return "This app can only email its own team members until it has an email sender set up (see supabase/README.md).";
   }
+  if (/error sending .*email/i.test(m)) return EMAIL_UNSENT;
   if (/signups? not allowed/i.test(m)) return "New sign-ups are turned off for this app.";
   if (/invalid.*email|unable to validate email/i.test(m)) return "That email address doesn't look right.";
   if (error.status === 429 && !/after \d+ seconds/i.test(m)) return "Too many attempts. Wait a minute, then try again.";

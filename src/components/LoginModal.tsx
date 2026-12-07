@@ -1,8 +1,9 @@
 import { useEffect, useState, type JSX } from "react";
-import { cancelBrowserSignIn, inDesktopApp, reopenBrowserSignIn, sendCode, signInWith, verifyCode, type AuthState } from "../lib/auth";
+import { EMAIL_UNSENT, cancelBrowserSignIn, inDesktopApp, reopenBrowserSignIn, sendCode, signInWith, verifyCode, type AuthState } from "../lib/auth";
 
 // Sign-in dialog: GitHub and Google when the project has turned them on, and
-// always an emailed code. Signing in closes it (the App watches the session).
+// always an emailed code. The first sign-in either way creates the account.
+// Signing in closes it (the App watches the session).
 function GoogleIcon() {
   return (
     <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
@@ -78,7 +79,15 @@ export function LoginModal({
       setCode("");
       setWait(RESEND_AFTER_S);
     } catch (e) {
-      setError(message(e));
+      const m = message(e);
+      if (m !== EMAIL_UNSENT) return setError(m);
+      // A new address the sender can't reach: GitHub or Google make the account without an email.
+      const others = [auth.providers.github && "GitHub", auth.providers.google && "Google"].filter(Boolean).join(" or ");
+      setError(
+        others
+          ? `${m} Continue with ${others} instead: it creates your account without an email.`
+          : `${m} Ask whoever runs Orchestrator to finish setting up its email sender (supabase/README.md).`,
+      );
     } finally {
       setBusy(null);
     }
@@ -176,7 +185,7 @@ export function LoginModal({
           </>
         ) : step === "start" ? (
           <>
-            <h2 id="login-title" className="text-[18px] font-semibold" style={{ color: "var(--fg)" }}>Sign in to Orchestrator</h2>
+            <h2 id="login-title" className="text-[18px] font-semibold" style={{ color: "var(--fg)" }}>Sign in or create an account</h2>
             <p className="text-[12px] mt-1 mb-6" style={{ color: "var(--muted)" }}>
               {reason ?? "Your API keys are saved to your account, encrypted, and never sent back to this page."}
             </p>
@@ -214,6 +223,9 @@ export function LoginModal({
                 <MailIcon />
                 {busy === "send" ? "Sending a code…" : "Continue with email"}
               </button>
+              <p className="text-[11.5px] mt-1" style={{ color: "var(--muted)" }}>
+                New to Orchestrator? Signing in the first time creates your account.
+              </p>
             </div>
           </>
         ) : (

@@ -54,7 +54,16 @@ provider would then need connecting again. Optional secrets:
   to try it with your own address, not for users. Then raise the email limit under
   Authentication, Rate Limits. With Resend: host `smtp.resend.com`, port 465, username `resend`,
   password a Resend API key (sending access). Its test sender `onboarding@resend.dev` delivers
-  only to the address the Resend account was made with; others need a verified domain.
+  only to the address the Resend account was made with; others need a verified domain. Until then
+  a new address gets "Error sending confirmation email" (the app says its sender can't reach the
+  address yet), while your own still signs in.
+
+  Without a domain, a Gmail account made for the app works for a small team: turn on its 2-Step
+  Verification (app passwords need it), create an app password at
+  myaccount.google.com/apppasswords while signed in as that account, then use host
+  `smtp.gmail.com`, port 465, the Gmail address as both username and sender, and the app password
+  without its spaces. Supabase warns that Gmail is a personal provider; it sends about 500 emails a
+  day. A login Gmail refuses fails every email, your own included ("Error sending magic link email").
 
 `supabase config push --project-ref <project-ref>` can set the URLs, code settings and templates
 from `config.toml` instead; it changes only what the file declares. Preview it first with

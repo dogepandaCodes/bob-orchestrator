@@ -22,6 +22,7 @@ when the link is opened in the same browser; see [setup](setup.md). A refused OA
 |---|---|
 | Token expired or invalid | The code is wrong or has expired |
 | Email address not authorized | The project can only email its team until it has an email sender |
+| Error sending confirmation (or magic link) email | Its sender can't reach this address yet (a test sender such as `onboarding@resend.dev` reaches one address); with GitHub or Google on, to use one instead, which makes the account without an email |
 | Sign-ups not allowed | New sign-ups are turned off |
 | Rate limited | Wait a minute (or Supabase's own wait, when it names one) |
 
