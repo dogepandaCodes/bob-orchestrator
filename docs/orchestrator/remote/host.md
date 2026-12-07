@@ -41,15 +41,23 @@ as it does locally, so dev mode carries on after a reconnect.
 
 ## node-pty on Linux
 
-node-pty ships builds for macOS and Windows only, so on Linux the agent builds it once per version,
-with `npm rebuild node-pty` in the copy's folder, before it serves.
+node-pty ships builds for macOS and Windows only, so on Linux the agent builds it once per host,
+before it serves. The build runs npm's own `node-gyp rebuild` in the copy's node-pty (no install
+scripts, no registry), against this Node's headers (`<prefix>/include`) copied to `nodedir/` with
+`-std=gnu++20` lowered to `gnu++17`: node-pty uses only Node-API, and older compilers such as RHEL
+8's gcc 8 don't know C++20; nothing is downloaded. It uses the newest Python 3.8 or later on the
+PATH and the newest `/opt/rh/gcc-toolset-N` when one is installed.
 
 | Situation | What happens |
 |---|---|
 | node-pty loads | Nothing |
-| A C++ compiler, `make`, `python3` or `npm` is missing | No build; dev mode says which to install (`build-essential python3` or `gcc-c++ make python3`) |
+| An earlier copy's folder holds a `pty.node` for the same node-pty that loads | Copied in; no build |
+| The copy has no `binding.gyp` or `src/unix/pty.cc` | No build; dev mode says to update Orchestrator |
+| A C++ compiler, `make`, Python 3.8+ or node-gyp (or `npm`) is missing | No build; dev mode says which to install |
 | The tools are there | Build, with the page's step reading "Building terminal support"; the output goes to `pty-build.log` in the copy |
-| The build failed less than an hour ago (`.pty-build-failed`) | No build; dev mode names the log |
+| The build failed less than an hour ago (`.pty-build-failed`) | No build; dev mode gives the saved reason, the log, and that deleting the marker retries at once |
+
+A failure's reason is the build output's first two error lines, not node-pty's load error.
 
 When node-pty is missing, `ORCHESTRATOR_PTY_MISSING` holds the reason and `/bob-api/hacker/open`
 answers `400` with it, rather than waiting for a terminal host that cannot start. Chat and the Bob

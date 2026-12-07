@@ -54,7 +54,7 @@ program started in a terminal never inherits it.
 |---|---|
 | Output | `release/Orchestrator-arm64.dmg` (Apple silicon), `release/Orchestrator-x64.dmg` (Intel), `release/Orchestrator-Setup-x64.exe` (Windows); no version in the names |
 | Contents | `package.json`, `desktop/main.mjs`, `dist/`, `mcp/` and the runtime dependencies; never `mcp/*.local.json` |
-| `afterPack` | `desktop/build/after-pack.cjs`: keeps node-pty's builds for the Mac only on the Mac app and none on Windows, removes its Windows console helpers, then signs the Mac app. A platform's own `files` list would replace the common one, not add to it |
+| `afterPack` | `desktop/build/after-pack.cjs`: keeps node-pty's builds for the Mac only on the Mac app and none on Windows, removes its Windows console helpers, copies node-pty's `binding.gyp` and `src/unix/` into the Mac app (electron-builder leaves them out, and a remote Linux host builds node-pty from them), then signs the Mac app. A platform's own `files` list would replace the common one, not add to it |
 | Icon | `desktop/build/icon.icns` and `icon.ico`, made from `icon-source.png` by `make-icons.cjs` (`npx electron desktop/build/make-icons.cjs`): the art on a white rounded tile, at Apple's icon grid for the Mac, fuller for Windows |
 | `asar` | Off: the app starts its own scripts with its Node and runs node-pty's helper from disk |
 | `npmRebuild` | Off: node-pty's Node-API build loads in Electron's Node as is |

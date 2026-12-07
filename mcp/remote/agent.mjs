@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -55,24 +55,145 @@ function ptyError() {
 
 const has = (cmd) => spawnSync("/bin/sh", ["-c", 'command -v "$1"', "sh", cmd], { env: process.env }).status === 0;
 
+const PTY = join(SERVER_DIR, "node_modules", "node-pty");
+const BUILT = join(PTY, "build", "Release", "pty.node");
+const ptyVersion = (dir) => {
+  try {
+    return JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A pty.node an earlier copy of the server built on this host, for the same
+ * node-pty: a Node-API build loads in any Node, so an update needn't rebuild.
+ */
+function reuseBuild() {
+  const servers = dirname(SERVER_DIR);
+  const mine = ptyVersion(PTY);
+  let others = [];
+  try {
+    others = readdirSync(servers)
+      .map((name) => join(servers, name))
+      .filter((dir) => dir !== SERVER_DIR && existsSync(join(dir, "node_modules", "node-pty", "build", "Release", "pty.node")))
+      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  } catch {
+    return false;
+  }
+  for (const dir of others) {
+    if (ptyVersion(join(dir, "node_modules", "node-pty")) !== mine) continue;
+    try {
+      mkdirSync(dirname(BUILT), { recursive: true });
+      copyFileSync(join(dir, "node_modules", "node-pty", "build", "Release", "pty.node"), BUILT);
+    } catch {
+      continue;
+    }
+    if (!ptyError()) return true;
+    rmSync(BUILT, { force: true });
+  }
+  return false;
+}
+
+/** The newest Python 3.8 or later on the PATH (node-gyp's minimum; RHEL 8's python3 is 3.6), or null. */
+function python() {
+  for (const name of ["python3.14", "python3.13", "python3.12", "python3.11", "python3.10", "python3.9", "python3.8", "python3"]) {
+    if (!has(name)) continue;
+    const ok = spawnSync(name, ["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)"], { env: process.env });
+    if (ok.status === 0) return name;
+  }
+  return null;
+}
+
+/** The bin folder of the newest gcc toolset installed (RHEL's gcc-toolset-N), or null. */
+function gccToolset() {
+  let names = [];
+  try {
+    names = readdirSync("/opt/rh").filter((n) => /^gcc-toolset-\d+$/.test(n));
+  } catch {
+    return null;
+  }
+  const bins = names
+    .sort((a, b) => Number(b.split("-").pop()) - Number(a.split("-").pop()))
+    .map((n) => join("/opt/rh", n, "root", "usr", "bin"))
+    .filter((bin) => existsSync(join(bin, "g++")));
+  return bins[0] ?? null;
+}
+
+/** npm's own node-gyp, beside this Node or the npm on the PATH, or null. */
+function nodeGyp() {
+  const candidates = [join(dirname(dirname(process.execPath)), "lib", "node_modules", "npm", "node_modules", "node-gyp", "bin", "node-gyp.js")];
+  const npm = spawnSync("/bin/sh", ["-c", "command -v npm"], { env: process.env, encoding: "utf8" }).stdout?.trim();
+  if (npm) {
+    try {
+      candidates.push(join(dirname(dirname(realpathSync(npm))), "node_modules", "node-gyp", "bin", "node-gyp.js"));
+    } catch {
+      // not a link into an npm install
+    }
+  }
+  return candidates.find((c) => existsSync(c)) ?? null;
+}
+
+/**
+ * Node's headers from this Node's own install, copied with the C++ standard
+ * lowered to C++17: node-pty uses only Node-API (C headers), and Node 24's
+ * gnu++20 is unknown to older compilers such as RHEL 8's gcc 8. Building
+ * against them also needs no download from nodejs.org. → the folder, or null.
+ */
+function nodeHeaders() {
+  const include = join(dirname(dirname(process.execPath)), "include");
+  if (!existsSync(join(include, "node", "node_api.h")) || !existsSync(join(include, "node", "common.gypi"))) return null;
+  const dir = join(SERVER_DIR, "nodedir");
+  try {
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(include, join(dir, "include"), { recursive: true });
+    const gypi = join(dir, "include", "node", "common.gypi");
+    writeFileSync(gypi, readFileSync(gypi, "utf8").replace(/-std=(gnu|c)\+\+2[0-9a-z]+/g, "-std=$1++17"));
+    return dir;
+  } catch {
+    return null;
+  }
+}
+
+/** The lines of a build's output that say what went wrong, without node-gyp's boilerplate. */
+function buildError(output) {
+  const lines = String(output)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => /\berror\b[:!]|gyp ERR!/i.test(l) && !/gyp ERR! (stack|System|command|cwd|node -v|node-gyp -v|not ok)\b/.test(l));
+  return lines.slice(0, 2).join(" / ").slice(0, 400);
+}
+
 /**
  * node-pty ships builds for macOS and Windows only, so on Linux it is built
- * here, once per copy of the server. That needs a C++ compiler, make and
- * Python; without them, chat and the Bob page still work, and dev mode says
- * what to install. A build that failed with the tools present is not tried
- * again for an hour.
+ * here, once per host: an earlier copy's build is reused when it loads. The
+ * build runs npm's node-gyp directly (no npm install scripts, no registry),
+ * against this Node's headers at C++17, with the newest Python 3.8+ and RHEL
+ * gcc toolset there are. It needs a C++ compiler, make and Python; without
+ * them, chat and the Bob page still work, and dev mode says what to install.
+ * A build that failed with the tools present is not tried again for an hour.
  */
 function ensurePty() {
   let error = ptyError();
   if (!error) return null;
-  const missing = [["c++", "g++"], ["make"], ["python3"]].filter((alts) => !alts.some(has)).map((alts) => alts.at(-1));
-  if (!has("npm")) missing.push("npm");
+  if (reuseBuild()) return null;
   const log = join(SERVER_DIR, "pty-build.log");
   const failed = join(SERVER_DIR, ".pty-build-failed");
+  if (!existsSync(join(PTY, "binding.gyp")) || !existsSync(join(PTY, "src", "unix", "pty.cc"))) {
+    return "Dev mode's terminals need node-pty built on this host, but this copy of Orchestrator didn't send node-pty's source to build it from. Update Orchestrator on your computer, then reconnect.";
+  }
+  const toolset = gccToolset();
+  const py = python();
+  const gyp = nodeGyp();
+  const missing = [];
+  if (!toolset && !["c++", "g++"].some(has)) missing.push("g++");
+  if (!has("make")) missing.push("make");
+  if (!py) missing.push(has("python3") ? "Python 3.8 or later (python3 here is older)" : "python3");
+  if (!gyp && !has("npm")) missing.push("npm");
   if (missing.length) {
     return (
       `Dev mode's terminals need node-pty built on this host, which needs ${missing.join(", ")}. ` +
-      "Install them (Debian or Ubuntu: sudo apt install build-essential python3; RHEL or Fedora: sudo dnf install gcc-c++ make python3), then reconnect."
+      "Install them (Debian or Ubuntu: sudo apt install build-essential python3; RHEL or Fedora: sudo dnf install gcc-c++ make python3.12), then reconnect."
     );
   }
   let recent = false;
@@ -81,17 +202,19 @@ function ensurePty() {
   } catch {
     // never failed
   }
+  let why = "";
   if (!recent) {
     say("step", "Building terminal support on this host (first time only, about a minute)…");
-    const run = spawnSync("npm", ["rebuild", "node-pty", "--foreground-scripts", "--no-audit", "--no-fund"], {
-      cwd: SERVER_DIR,
-      env: process.env,
-      encoding: "utf8",
-      timeout: 10 * 60_000,
-      maxBuffer: 32 * 1024 * 1024,
-    });
+    const headers = nodeHeaders();
+    const env = { ...process.env, PYTHON: py, npm_config_python: py, ...(headers ? { npm_config_nodedir: headers } : {}) };
+    if (toolset) Object.assign(env, { PATH: `${toolset}:${env.PATH ?? ""}`, CC: join(toolset, "gcc"), CXX: join(toolset, "g++") });
+    const args = gyp ? [gyp, "rebuild", ...(headers ? [`--nodedir=${headers}`] : []), `--python=${py}`] : null;
+    const run = args
+      ? spawnSync(process.execPath, args, { cwd: PTY, env, encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024 })
+      : spawnSync("npm", ["rebuild", "node-pty", "--foreground-scripts", "--no-audit", "--no-fund"], { cwd: SERVER_DIR, env, encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024 });
+    const output = `${run.stdout ?? ""}\n${run.stderr ?? ""}\n${run.error ? run.error.message : ""}`;
     try {
-      writeFileSync(log, `${run.stdout ?? ""}\n${run.stderr ?? ""}\n${run.error ? run.error.message : ""}`);
+      writeFileSync(log, `$ ${args ? `node ${args.join(" ")}` : "npm rebuild node-pty"}\n${toolset ? `compiler: ${toolset}\n` : ""}headers: ${headers ?? "downloaded by node-gyp"}\n\n${output}`);
     } catch {
       // the log is a convenience
     }
@@ -100,13 +223,20 @@ function ensurePty() {
       rmSync(failed, { force: true });
       return null;
     }
+    why = buildError(output);
     try {
-      writeFileSync(failed, `${new Date().toISOString()} ${error}\n`);
+      writeFileSync(failed, `${new Date().toISOString()} ${why || error}\n`);
     } catch {
       // tried again on the next connect
     }
+  } else {
+    try {
+      why = readFileSync(failed, "utf8").replace(/^\S+ /, "").trim();
+    } catch {
+      // no reason kept
+    }
   }
-  return `Dev mode's terminals need node-pty, and building it on this host failed (${error}). The build's output is in ${log}. Orchestrator tries again on a connect an hour after the last try.`;
+  return `Dev mode's terminals need node-pty, and building it on this host failed (${why || error}). The build's output is in ${log}. Orchestrator tries again on a connect an hour after the last try; deleting ${failed} makes the next connect try at once.`;
 }
 
 const ptyMissing = ensurePty();
