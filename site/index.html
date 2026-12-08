@@ -132,7 +132,7 @@
       </p>
       <p class="fine">
         Which Mac? Open the Apple menu, then About This Mac. <em>Chip: Apple M…</em> means Apple silicon;
-        <em>Processor: … Intel</em> means Intel. On Windows, dev mode and remote machines aren't available yet.
+        <em>Processor: … Intel</em> means Intel. On Windows, remote machines aren't available yet.
       </p>
       <p class="note" id="not-mac" hidden></p>
     </section>
@@ -341,9 +341,15 @@
           </div>
 
           <div class="tool wide optional">
-            <h3>No coding CLI needed <span class="tag">for now</span></h3>
-            <p>Dev mode, which runs Claude Code, Codex or OpenCode as the team lead, is Mac only for now. Chat, the Bob page, changes
-              and git work on Windows.</p>
+            <h3>A coding CLI <span class="tag">for dev mode only</span></h3>
+            <p>Chat works without one. Each signs in with an ICA key you add in the app; Claude Code and Codex can use your own account instead.</p>
+            <dl class="clis">
+              <dt>Claude Code</dt><dd><div class="cmd"><code>npm install -g @anthropic-ai/claude-code --allow-scripts=@anthropic-ai/claude-code</code></div></dd>
+              <dt>Codex</dt><dd><div class="cmd"><code>npm install -g @openai/codex</code></div></dd>
+              <dt>OpenCode</dt><dd><div class="cmd"><code>npm install -g opencode-ai --allow-scripts=opencode-ai</code></div></dd>
+            </dl>
+            <p>Claude Code on Windows uses the Git for Windows you installed above. Dev mode on Windows is new: if a terminal
+              doesn't start, tell us what it says.</p>
           </div>
         </div>
       </section>

@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { leadBrief } from "../playbook.mjs";
 import { claudeTranscript } from "../devsessions.mjs";
 import { modelLabel } from "./modelInfo.mjs";
-import { which } from "../which.mjs";
+import { command, which } from "../which.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SERVER_SCRIPT = join(HERE, "..", "server.mjs");
@@ -447,7 +447,9 @@ async function runOpencodeHelp(bin) {
     };
     const timer = setTimeout(() => finish(null), 6_000);
     try {
-      execFile(bin, ["--help"], { timeout: 5_000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      // command(): on Windows, opencode is npm's opencode.cmd, which only starts through cmd.exe.
+      const run = command(bin, ["--help"]);
+      execFile(run.file, run.args, { ...run.options, timeout: 5_000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
         clearTimeout(timer);
         if (err?.killed || err?.signal || (err && !stdout && !stderr)) {
           finish(null);

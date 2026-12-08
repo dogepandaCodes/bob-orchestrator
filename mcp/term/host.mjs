@@ -1213,13 +1213,15 @@ server.on("upgrade", (req, socket, head) => {
   });
 });
 
-// The socket file this host bound, so it never removes another host's.
+// The socket file this host bound, so it never removes another host's. On Windows
+// the named pipe has no file: it goes away with this process.
+const WIN = process.platform === "win32";
 let boundSocket = null;
 
 function shutdown() {
   log("host exiting");
   try {
-    if (boundSocket && statSync(SOCK).ino === boundSocket) rmSync(SOCK, { force: true });
+    if (!WIN && boundSocket && statSync(SOCK).ino === boundSocket) rmSync(SOCK, { force: true });
   } catch {
     // already gone
   }
@@ -1241,7 +1243,9 @@ process.on("uncaughtException", (e) => log("uncaught:", e.stack ?? e.message));
 
 /**
  * Takes the socket only if no live host holds it: binding fails while the file
- * exists, and a file nobody answers on is a crashed host's, so it goes.
+ * exists, and a file nobody answers on is a crashed host's, so it goes. A
+ * Windows pipe in use belongs to a running process, so it is never removed;
+ * one that doesn't answer leaves this host unable to start, and says so.
  */
 function listen(retried = false) {
   const onError = async (e) => {
@@ -1253,14 +1257,22 @@ function listen(retried = false) {
       log(`another terminal host already answers on ${SOCK}; this one (pid ${process.pid}) exits`);
       process.exit(0);
     }
+    if (WIN) {
+      log(`${SOCK} is held by a process that doesn't answer; end the old terminal host (node or Orchestrator in Task Manager) and try again`);
+      process.exit(1);
+    }
     rmSync(SOCK, { force: true });
     listen(true);
   };
   server.once("error", onError);
   server.listen(SOCK, () => {
     server.off("error", onError);
-    chmodSync(SOCK, 0o600);
-    boundSocket = statSync(SOCK).ino;
+    // Only this user may connect: a socket file's mode. A named pipe's default access already
+    // limits writing to its creator (and administrators and the system).
+    if (!WIN) {
+      chmodSync(SOCK, 0o600);
+      boundSocket = statSync(SOCK).ino;
+    }
     log(`terminal host ${VERSION} listening on ${SOCK} (pid ${process.pid})`);
   });
 }

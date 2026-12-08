@@ -81,10 +81,9 @@ async function checkPrerequisites() {
   }
   const noCli = !claude && !codex && !opencode;
   const p = prefs();
-  // Dev mode is Mac only for now, so Windows never needs a coding CLI.
-  if (!missing.length && (!noCli || WIN || p.data.skipCliNotice)) return;
+  if (!missing.length && (!noCli || p.data.skipCliNotice)) return;
   const lines = [...missing];
-  if (noCli && !WIN) lines.push("For dev mode, one of Claude Code, Codex or OpenCode. Chat works without them.");
+  if (noCli) lines.push("For dev mode, one of Claude Code, Codex or OpenCode. Chat works without them.");
   const { response, checkboxChecked } = await dialog.showMessageBox({
     type: missing.length ? "warning" : "info",
     message: missing.length ? "Orchestrator needs a few things installed" : "Dev mode needs a coding CLI",

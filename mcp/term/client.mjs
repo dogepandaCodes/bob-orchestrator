@@ -10,15 +10,22 @@ import { NODE, NODE_ENV } from "../node.mjs";
 
 /**
  * Talking to dev mode's terminal host (mcp/term/host.mjs) over its Unix
- * socket — from the dev server (the page's routes and WebSocket) and from the
- * MCP server under the orchestrator's CLI (role runs).
+ * socket, a named pipe on Windows — from the dev server (the page's routes
+ * and WebSocket) and from the MCP server under the orchestrator's CLI (role
+ * runs).
  */
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOST_SCRIPT = join(HERE, "host.mjs");
 const HOME = process.env.ORCHESTRATOR_HOME || join(homedir(), ".orchestrator");
 export const HACKER_HOME = join(HOME, "hacker");
-/** Short on purpose: a Unix socket's path must fit in 104 bytes on macOS. */
-export const SOCK = join(HOME, "term.sock");
+/**
+ * Where the host listens. A Unix socket, its path short on purpose (it must
+ * fit in 104 bytes on macOS); on Windows a named pipe, one per Orchestrator
+ * home (so a test's own home gets its own host), which Node's http and net
+ * reach like a socket path. A pipe goes away with the process that made it.
+ */
+export const pipeName = (home) => `\\\\.\\pipe\\orchestrator-term-${createHash("sha1").update(home.toLowerCase()).digest("hex").slice(0, 12)}`;
+export const SOCK = process.platform === "win32" ? pipeName(HOME) : join(HOME, "term.sock");
 
 /** A hash of the code the host runs, so a stale host is replaced when nothing is open in it. */
 export function codeVersion() {
@@ -200,7 +207,8 @@ async function startHost() {
   mkdirSync(HACKER_HOME, { recursive: true });
   const logFd = openSync(join(HACKER_HOME, "host.log"), "a");
   // Detached: the terminals outlive a dev-server restart.
-  const child = spawn(NODE, [HOST_SCRIPT], { detached: true, stdio: ["ignore", logFd, logFd], env });
+  // windowsHide: detached on Windows would otherwise open a console window for it.
+  const child = spawn(NODE, [HOST_SCRIPT], { detached: true, windowsHide: true, stdio: ["ignore", logFd, logFd], env });
   closeSync(logFd);
   // A Node that can't be started (removed by an upgrade while this process ran) is reported, not thrown at the server.
   let failed = null;

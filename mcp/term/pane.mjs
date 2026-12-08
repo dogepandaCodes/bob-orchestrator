@@ -2,6 +2,7 @@ import { chmodSync, existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { shellPalette } from "./shellTheme.mjs";
+import { ptyCommand } from "../which.mjs";
 import { createRecolour } from "./recolour.mjs";
 
 /**
@@ -13,6 +14,7 @@ import { createRecolour } from "./recolour.mjs";
  */
 const require = createRequire(import.meta.url);
 const pty = require("node-pty");
+const WIN = process.platform === "win32";
 const { Terminal } = require("@xterm/headless");
 const { SerializeAddon } = require("@xterm/addon-serialize");
 
@@ -212,12 +214,15 @@ export class Pane {
     this.sendFocus = false;
     this.focused = null;
     this.cancelNudge();
-    const proc = pty.spawn(file, args, {
+    const fullEnv = { ...ownEnv(), ...env, TERM: "xterm-256color", COLORTERM: "truecolor" };
+    // On Windows (ConPTY), the real program behind an npm .cmd wrapper, so its arguments arrive intact.
+    const run = ptyCommand(file, args, fullEnv);
+    const proc = pty.spawn(run.file, run.args, {
       name: "xterm-256color",
       cols: this.cols,
       rows: this.rows,
       cwd,
-      env: { ...ownEnv(), ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+      env: fullEnv,
     });
     this.proc = proc;
     const layer = recolour ? createRecolour({ log: recolour.log }) : null;
@@ -322,7 +327,9 @@ export class Pane {
   kill(signal = "SIGTERM") {
     this.cancelNudge();
     try {
-      this.proc?.kill(signal);
+      // node-pty on Windows takes no signal (it throws, possibly later, on a deferred call): kill() ends the console's processes.
+      if (WIN) this.proc?.kill();
+      else this.proc?.kill(signal);
     } catch {
       // already gone
     }

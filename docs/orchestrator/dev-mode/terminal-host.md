@@ -4,7 +4,8 @@
 # Terminal Host
 
 A long-lived Node process owns every terminal, so terminals survive a dev-server restart and a
-page reload. It listens only on the Unix socket `~/.orchestrator/term.sock` (mode `0o600`).
+page reload. It listens only on the Unix socket `~/.orchestrator/term.sock` (mode `0o600`); on
+Windows on the named pipe `\\.\pipe\orchestrator-term-<12 hex of the home folder's sha1>`.
 
 ## Routes on the socket
 

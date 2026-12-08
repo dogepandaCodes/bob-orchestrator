@@ -12,7 +12,7 @@
 | App's server | The desktop app, in its own process (or `node mcp/web/serve.mjs`) | HTTP on `127.0.0.1:8444` (`ORCHESTRATOR_PORT`, or `PORT` when run alone): the built page and the bridge | The app quits |
 | MCP server, web copy | The bridge (dev server or app's server), on the first `/bob-api` request that needs it | Node with the bridge's environment; JSON-RPC over stdin and stdout; stderr lines logged as `[bob]` | The server closes, or (dev server) an `.mjs` file in the server's folder changes |
 | MCP server, client copy | An MCP client from `.mcp.json` | The client's stdio | The client closes stdin |
-| Terminal host | The bridge, on `/bob-api/hacker/open` or the `/bob-api/term` WebSocket | Unix socket `~/.orchestrator/term.sock`, mode `0o600` | `POST /shutdown`, `SIGTERM`, or ten minutes with no session and no page connected |
+| Terminal host | The bridge, on `/bob-api/hacker/open` or the `/bob-api/term` WebSocket | Unix socket `~/.orchestrator/term.sock`, mode `0o600`; a named pipe on Windows | `POST /shutdown`, `SIGTERM`, or ten minutes with no session and no page connected |
 | Orchestrator CLI | The terminal host, in a pty | Working directory is the chosen repo | It exits; Enter in its pane restarts it |
 | MCP server, dev-mode copy | The orchestrator CLI, from the MCP config the host writes | The CLI's stdio; `ORCHESTRATOR_REPO`, `ORCHESTRATOR_TEAM` and `ORCHESTRATOR_SESSION` set | The CLI exits |
 | Bob runs | The MCP server for each role call | A headless `bob` child, or a pane in the terminal host when `ORCHESTRATOR_TEAM` is set | The run ends or is cancelled |

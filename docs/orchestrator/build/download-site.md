@@ -34,9 +34,9 @@ set, everything changes at once.
 Bob Shell's step adds IBM's npm package, `@ibm/bob`, from the public registry
 (`--registry=https://registry.npmjs.org/`) for when IBM's installer fails. Help says to add the same
 option when npm answers `E401` or `E403`: a machine set to a private mirror, or one sending an old
-login. The coding CLIs' commands name Claude Code and OpenCode in `--allow-scripts`, since npm 11
-skips a package's install script unless it is allowed, and theirs copies the native program into
-place; help gives the commands that run it afterwards.
+login. The coding CLIs' commands, the same in the Mac and Windows steps, name Claude Code and OpenCode
+in `--allow-scripts`: npm 11 skips an install script unless allowed, and theirs puts the native
+program in place; help gives the commands that run it afterwards. Windows notes dev mode is new there.
 
 The page follows the look of bob.ibm.com, with IBM Bob's hard-hat mark by its name (inline, in IBM's
 dark or light colours for the theme): IBM Plex type, dark first, blue-to-violet gradient pills, a

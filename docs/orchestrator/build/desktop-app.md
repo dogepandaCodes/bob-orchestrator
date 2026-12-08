@@ -59,7 +59,7 @@ program started in a terminal never inherits it.
 |---|---|
 | Output | `release/Orchestrator-arm64.dmg` (Apple silicon), `release/Orchestrator-x64.dmg` (Intel), `release/Orchestrator-Setup-x64.exe` (Windows); no version in the names |
 | Contents | `package.json`, `desktop/main.mjs`, `dist/`, `mcp/` and the runtime dependencies; never `mcp/*.local.json` |
-| `afterPack` | `desktop/build/after-pack.cjs`: keeps node-pty's builds for the Mac only on the Mac app and none on Windows, removes its Windows console helpers, copies node-pty's `binding.gyp` and `src/unix/` into the Mac app (electron-builder leaves them out, and a remote Linux host builds node-pty from them), then signs the Mac app. A platform's own `files` list would replace the common one, not add to it |
+| `afterPack` | `desktop/build/after-pack.cjs`: keeps node-pty's darwin builds on the Mac app and its `win32-x64` build on the Windows app (without `.pdb` files; stops the build if `conpty.node` is missing), removes its Windows console helpers' sources, copies node-pty's `binding.gyp` and `src/unix/` into the Mac app (electron-builder leaves them out, and a remote Linux host builds node-pty from them), then signs the Mac app. A platform's own `files` list would replace the common one, not add to it |
 | Icon | `desktop/build/icon.icns` and `icon.ico`, made from `icon-source.png` by `make-icons.cjs` (`npx electron desktop/build/make-icons.cjs`): the art on a white rounded tile, at Apple's icon grid for the Mac, fuller for Windows |
 | `asar` | Off: the app starts its own scripts with its Node and runs node-pty's helper from disk |
 | `npmRebuild` | Off: node-pty's Node-API build loads in Electron's Node as is |
@@ -78,7 +78,8 @@ Windows' SmartScreen asks too; see [Windows app](windows-app.md).
 ## Known gaps
 
 - No updates: a new version is a new download.
-- Dev mode and remote machines are Mac only (remote hosts may be Linux or macOS).
+- Remote machines are Mac only (remote hosts may be Linux or macOS); dev mode on Windows is built
+  but not yet run there.
 - Sign-in with GitHub or Google returns the browser to `http://localhost:8444`, which the Supabase
   project must list as a redirect URL; emailed codes need nothing extra.
 - Closing the app's server with a page connected waits out the 4 s limit on quitting: `server.close`

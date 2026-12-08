@@ -9,9 +9,12 @@ import { ensureHost, hostHealth, hostRequest, pipeUpgrade } from "./client.mjs";
  */
 export { pipeUpgrade };
 
-/** Why dev mode can't run on this system, or null. Its terminals use node-pty and a Unix socket, built for macOS and Linux so far. */
-export const devModeUnsupported = () =>
-  process.platform === "win32" ? "Dev mode runs on macOS for now. Chat, the Bob page, changes and git work on Windows." : null;
+/**
+ * Why dev mode can't run on this system, or null. It runs on macOS, Linux
+ * (remote hosts) and Windows, where its terminals use ConPTY and the terminal
+ * host a named pipe; kept as the one place to say no if a system can't.
+ */
+export const devModeUnsupported = () => null;
 
 export async function hackerStatus() {
   const unsupported = devModeUnsupported();

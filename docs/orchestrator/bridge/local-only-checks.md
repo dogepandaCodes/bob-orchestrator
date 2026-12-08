@@ -36,7 +36,7 @@ also require a JSON content type.
   dev mode. The peer and `Host` checks limit it to the same machine.
 - The `/bob-api/term` WebSocket requires an `Origin`, but a non-browser client sets that header
   itself. The connection is piped to the terminal host, whose own Unix socket is limited to the
-  owner (mode `0o600`), so the HTTP path gives other local accounts the input and output of the
+  owner (mode `0o600`; a Windows pipe's default access lets only its creator write), so the HTTP path gives other local accounts the input and output of the
   user's terminals, including the orchestrator CLI. The peer and `Host` checks limit it to the
   same machine.
 
