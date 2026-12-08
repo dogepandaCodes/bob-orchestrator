@@ -32,7 +32,7 @@ the [desktop app](../build/desktop-app.md)'s own server. Every request first pas
 | `POST /bob-api/sessions/summary` | `{ id, title, text }` | `orchestrator/setSessionSummary` | 15 s |
 | `POST /bob-api/sessions/delete` | `{ id }` | `orchestrator/deleteSession` | 15 s |
 | `GET /bob-api/hacker` | none | Installed CLIs, each with its own-account models and ICA effort levels, and the host's session, without starting the host | 3 s health check, then 20 s |
-| `POST /bob-api/hacker/open` | `{ cli, auth, resume? }`; `auth` may carry `model` and `effort`; a `resume` that is not a conversation id is `400` | `orchestrator/status` for the repo, then the host's `/session/open`; a host answer in the `4xx` range is `400` | 120 s |
+| `POST /bob-api/hacker/open` | `{ cli, auth, resume? }`; `auth` may carry `model` and `effort`; a `resume` that is not a conversation id is `400` | `orchestrator/status` for the repo, then, in the desktop app on macOS, a re-read of `BOB_API_KEY` from the login shell (5 s at most; a failure changes nothing), then the host's `/session/open` on a host started with that key (an idle host with another key or version is replaced first); a host answer in the `4xx` range is `400` | 120 s |
 | `POST /bob-api/hacker/close` | `{}` | The host's `/session/close` | 20 s |
 | `POST /bob-api/hacker/model` | `{ model?, effort? }` | The host's `/session/model` | 30 s |
 | `GET /bob-api/dev` | none | Nothing: answers `{ bridgeStale }`, always `false` outside the dev server | None |

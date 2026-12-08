@@ -1,4 +1,5 @@
 import { icaEfforts, installedClis, ownModels } from "./clis.mjs";
+import { refreshShellKey } from "../shellenv.mjs";
 import { ensureHost, hostHealth, hostRequest, pipeUpgrade } from "./client.mjs";
 
 /**
@@ -44,6 +45,9 @@ export async function openHacker(repo, { cli, auth, appearance, resume }) {
   // On a remote host where node-pty couldn't be built (mcp/remote/agent.mjs): say what to install, rather than time out starting the host.
   if (process.env.ORCHESTRATOR_PTY_MISSING) throw Object.assign(new Error(process.env.ORCHESTRATOR_PTY_MISSING), { status: 400 });
   if (devModeUnsupported()) throw Object.assign(new Error(devModeUnsupported()), { status: 400 });
+  // The desktop app read the login shell once, at launch; a key changed in the profile since is picked up here.
+  // Not on a remote host (plain Node), where the agent read it when ssh started it.
+  if (process.versions.electron) await refreshShellKey({ log: (line) => console.log(line) });
   await ensureHost();
   // An ICA key is checked first, with a one-token request per model it lists.
   return hostRequest("POST", "/session/open", { repo, cli, auth, appearance, resume }, { timeout: 120_000 });

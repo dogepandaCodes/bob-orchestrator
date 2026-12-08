@@ -14,7 +14,9 @@
  * restart and a page reload. It listens on a Unix socket only this user can
  * open (~/.orchestrator/term.sock):
  *
- *   GET  /health              { ok, version, pid, session }
+ *   GET  /health              { ok, version, pid, session, key } — key: a
+ *                             fingerprint of the BOB_API_KEY this host holds
+ *                             (never the key), "" when unset
  *   GET  /session             the open session, its panes, and how full the
  *                             orchestrator's context window is
  *   POST /session/open        { repo, cli, auth, appearance?, resume? } — auth
@@ -63,12 +65,13 @@ import { BobSlot, tabTitle } from "./bobslot.mjs";
 import { createStream } from "./stream.mjs";
 import { contextReader } from "./context.mjs";
 import { C, Pane, setAppearance } from "./pane.mjs";
-import { HACKER_HOME, SOCK, codeVersion, hostHealth } from "./client.mjs";
+import { HACKER_HOME, SOCK, codeVersion, hostHealth, keyPrint } from "./client.mjs";
 import { parseGrants } from "../outside.mjs";
 import { NODE, NODE_ENV } from "../node.mjs";
 import { SESSION_ID, claudeExpectedTranscript, claudeTranscript, createSession, loadSession, newSessionId, updateSession } from "../devsessions.mjs";
 
 const VERSION = codeVersion();
+const KEY = keyPrint(process.env.BOB_API_KEY);
 const MAX_SLOTS = { explorer: 3, verifier: 2, implementer: 2, reviewer: 2 };
 const MAX_PARALLEL = Math.max(1, Number(process.env.BOB_MAX_PARALLEL) || 3);
 // How long Claude Code has to confirm one of its /model or /effort commands; the bridge gives the whole switch 30 s.
@@ -1160,7 +1163,7 @@ const server = http.createServer(async (req, res) => {
   });
   try {
     const url = (req.url ?? "/").split("?")[0];
-    if (req.method === "GET" && url === "/health") return reply(200, { ok: true, version: VERSION, pid: process.pid, session: Boolean(session) });
+    if (req.method === "GET" && url === "/health") return reply(200, { ok: true, version: VERSION, pid: process.pid, session: Boolean(session), key: KEY });
     if (req.method === "GET" && url === "/session") return reply(200, sessionInfo());
     if (req.method !== "POST") return reply(404, { error: "Not found." });
     const body = await readBody(req);

@@ -10,7 +10,7 @@ page reload. It listens only on the Unix socket `~/.orchestrator/term.sock` (mod
 
 | Route | Body | Does |
 |---|---|---|
-| `GET /health` | none | `{ ok, version, pid, session }` |
+| `GET /health` | none | `{ ok, version, pid, session, key }`; `key` is a fingerprint of the `BOB_API_KEY` the host started with (12 hex characters of its SHA-256), `""` when unset, never the key |
 | `GET /session` | none | The session info below, or `{ open: false }` |
 | `POST /session/open` | `{ repo, cli, auth, appearance?, resume? }` | Opens the session, answering once the CLI is started, or reopens a past conversation (`resume`, see [session history](session-history.md)); see [CLIs](clis.md) and [models](models.md) |
 | `POST /session/model` | `{ model?, effort? }` | Claude Code switches model or effort in its running session; Codex and OpenCode restart on it; see [models](models.md) |
@@ -87,8 +87,7 @@ implementers and 2 reviewers. The orchestrator's CLI starts on its first `size` 
 ## Lifetime and version
 
 - The bridge starts it detached, output to `~/.orchestrator/hacker/host.log`; a Node that can't start fails the open.
-- Its version is a hash of its own `.mjs` files and eight shared server modules. The bridge
-  replaces a host with another version only when no session is open.
+- Its version is a hash of its own `.mjs` files and eight shared server modules; its `key` fingerprints the `BOB_API_KEY` its panes inherit. The bridge replaces a host when either differs from what it would start now (one too old to report `key` differs), and only when no session is open: a host with a session is never touched. See [processes, terminal host](../architecture/processes.md).
 - It binds the socket only if no live host answers there, removes the socket file only if it is
   still its own, and exits after ten minutes with no session and no page connected.
 

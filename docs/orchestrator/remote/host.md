@@ -28,7 +28,9 @@ the copy. Earlier versions are left on the host.
 
 1. Takes the login shell's environment (`$SHELL -ilc`, as the desktop app does, through
    `mcp/shellenv.mjs`): ssh starts it from a non-interactive shell, which skips `~/.bashrc`, where nvm,
-   Bob and `BOB_API_KEY` usually are.
+   Bob and `BOB_API_KEY` usually are. The key is read this once, when the agent starts; it is not
+   read again when dev mode opens (that refresh is the desktop app's only). A reconnect with a
+   changed key replaces an idle terminal host there, which keeps one with a session open.
 2. Checks node-pty loads (below).
 3. Serves the bridge (`createApi` with `remote: false`) on `~/.orchestrator/remote/<id>.sock`, mode
    `0600` in a `0700` folder, or in a private `/tmp` folder when that path is too long. The socket's

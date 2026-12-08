@@ -14,15 +14,19 @@ import { join } from "node:path";
 // Variables a login shell sets that belong to that shell, not to the programs started from it.
 const SHELL_OWN = new Set(["_", "PWD", "OLDPWD", "SHLVL", "ELECTRON_RUN_AS_NODE"]);
 
-/** → the login shell's variables, or {} when the shell could not be read (`log` says why). */
-export function loginShellEnv({ log = () => {} } = {}) {
+/**
+ * → the login shell's variables, or {} when the shell could not be read (`log` says why).
+ * `timeout`: ms the shell has to answer, then it is killed outright (an interactive shell ignores
+ * SIGTERM); without it, 10 s and SIGTERM.
+ */
+export function loginShellEnv({ log = () => {}, timeout } = {}) {
   const shellPath = process.env.SHELL || (process.platform === "darwin" ? "/bin/zsh" : "/bin/sh");
   const mark = "__ORCHESTRATOR_ENV__";
   return new Promise((done) => {
     execFile(
       shellPath,
       ["-ilc", `printf '${mark}'; /usr/bin/env -0; printf '${mark}'`],
-      { timeout: 10_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, DISABLE_AUTO_UPDATE: "true", ZSH_TMUX_AUTOSTARTED: "true" } },
+      { timeout: timeout ?? 10_000, killSignal: timeout === undefined ? "SIGTERM" : "SIGKILL", maxBuffer: 8 * 1024 * 1024, env: { ...process.env, DISABLE_AUTO_UPDATE: "true", ZSH_TMUX_AUTOSTARTED: "true" } },
       (error, stdout) => {
         const text = String(stdout ?? "");
         const start = text.indexOf(mark);
@@ -56,4 +60,33 @@ export async function adoptShellEnv({ log } = {}) {
   const parts = [...(env.PATH ?? "").split(":"), ...before.split(":"), ...extra].filter(Boolean);
   process.env.PATH = [...new Set(parts)].join(":");
   delete process.env.ELECTRON_RUN_AS_NODE;
+}
+
+/**
+ * Takes on a BOB_API_KEY the user changed in their shell profile since this
+ * process read the shell (adoptShellEnv, at launch). Only a key the shell has
+ * replaces the current one: a shell that can't be read, or has none, leaves
+ * what came from launchctl or the app's own environment. Never throws, and
+ * never logs the key. → whether the key was taken. It answers within `timeout`
+ * ms whatever the shell does: a shell that hangs, or whose child keeps its
+ * output open after the kill, is given up on, not waited for.
+ */
+export async function refreshShellKey({ log = () => {}, timeout = 5000 } = {}) {
+  let timer;
+  try {
+    const env = await Promise.race([loginShellEnv({ timeout }), new Promise((done) => (timer = setTimeout(() => done({}), timeout)))]);
+    if (Object.keys(env).length === 0) {
+      log("shell env unavailable");
+      return false;
+    }
+    if (!env.BOB_API_KEY) return false;
+    process.env.BOB_API_KEY = env.BOB_API_KEY;
+    log("refreshed BOB_API_KEY from login shell");
+    return true;
+  } catch {
+    log("shell env unavailable");
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }

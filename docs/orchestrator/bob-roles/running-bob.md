@@ -58,6 +58,11 @@ Bob counts as installed when `BOB_BIN` names an existing file, or when no `BOB_B
 `delegate` and the change tools. `tools/list` also drops the change tools when the repository is
 not under git. The status report gives the Bob version and whether `BOB_API_KEY` is set.
 
+A Bob run inherits the `BOB_API_KEY` of the process that starts it: a headless run, that of the MCP
+server; a dev-mode pane, that of the terminal host. A key changed in the user's shell profile
+reaches the desktop app when dev mode opens, which re-reads the login shell, and the terminal host
+is replaced when its key differs and no session is open; see [processes](../architecture/processes.md).
+
 ## Queue
 
 At most `BOB_MAX_PARALLEL` runs (default `3`) run at once in one server process; the rest wait in

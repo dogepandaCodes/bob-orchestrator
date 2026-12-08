@@ -8,6 +8,7 @@ import { NODE, NODE_ENV } from "../node.mjs";
 import { createRemote } from "../remote/connection.mjs";
 import { proxyHttp, proxyUpgrade } from "../remote/proxy.mjs";
 import { closeHacker, hackerStatus, openHacker, pipeUpgrade, setHackerModel } from "../term/bridge.mjs";
+import { keyPrint } from "../term/client.mjs";
 
 /**
  * The bridge from the page to this machine: the Orchestrator MCP server
@@ -128,14 +129,16 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
     });
 
   const open = () => {
+    const env = { ...process.env, ...NODE_ENV };
     const proc = spawn(NODE, [serverScript], {
       cwd,
       // ORCHESTRATOR_REPO, if set, picks the repo at startup; otherwise the
       // server resumes the user's last choice (mcp/workspace.mjs).
-      env: { ...process.env, ...NODE_ENV },
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    const c = { proc, pending: new Map(), ready: Promise.resolve() };
+    // key: a fingerprint of the BOB_API_KEY this copy started with; busy: requests inside rpc, from start to answer.
+    const c = { proc, pending: new Map(), ready: Promise.resolve(), key: keyPrint(env.BOB_API_KEY), busy: 0 };
 
     createInterface({ input: proc.stdout }).on("line", (line) => {
       let msg;
@@ -172,9 +175,17 @@ export function createApi({ cwd = process.cwd(), log = () => {}, dev, serverScri
   };
 
   const rpc = async (method, params, signal, timeout) => {
+    // A key changed since this copy started (dev mode's open picks it up from the shell): a fresh copy
+    // for this request, but only when this one is idle — retiring it would stop its Bob runs.
+    if (conn && conn.busy === 0 && conn.pending.size === 0 && conn.key !== keyPrint(process.env.BOB_API_KEY)) retire();
     const c = (conn ??= open());
-    await c.ready;
-    return call(c, method, params, signal, timeout);
+    c.busy++;
+    try {
+      await c.ready;
+      return await call(c, method, params, signal, timeout);
+    } finally {
+      c.busy--;
+    }
   };
 
   // Done with this copy: requests from here on start a fresh one, and this

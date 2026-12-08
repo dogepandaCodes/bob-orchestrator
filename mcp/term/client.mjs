@@ -35,6 +35,11 @@ export function codeVersion() {
   return h.digest("hex").slice(0, 12);
 }
 
+/** A short fingerprint of an API key, to tell whether two processes hold the same one without ever carrying it: "" when the key is unset or empty. */
+export function keyPrint(key) {
+  return key ? createHash("sha256").update(String(key)).digest("hex").slice(0, 12) : "";
+}
+
 /** One JSON request to the host. Aborting `signal` closes it, which cancels a role run. */
 export function hostRequest(method, path, body, { signal, timeout = 20_000, socket = SOCK } = {}) {
   return new Promise((done, fail) => {
@@ -142,8 +147,10 @@ export function hostStream(path, body, { signal, socket = SOCK, onStatus = () =>
 export const hostHealth = () => hostRequest("GET", "/health", undefined, { timeout: 3000 }).catch(() => null);
 
 /**
- * The host, started if it isn't running. A host running older code is
- * replaced — but only when nothing is open in it, so a session survives edits.
+ * The host, started if it isn't running. A host running older code, or holding
+ * another BOB_API_KEY than this process now has (its Bob panes inherit the
+ * key it started with), is replaced — but only when nothing is open in it, so
+ * a session survives edits.
  *
  * One start at a time: opening dev mode asks for the host twice at once
  * (the open request, and the page's WebSocket), and two starts once left two
@@ -157,18 +164,43 @@ export function ensureHost() {
   return starting;
 }
 
+/** Whether a running host can be kept: it has a session (never touched), or it runs this code with this key. A host too old to report `key` doesn't match. */
+export function reusable(health, version, key) {
+  return Boolean(health && (health.session || (health.version === version && health.key === key)));
+}
+
+/** How long a replaced host has to stop answering before the new one is started. */
+export const STOP_WAIT_MS = 5000;
+
+/** Whether the old host has stopped: nothing answers, or another process does. */
+export function hostStopped(health, old) {
+  return !health || health.pid !== old.pid;
+}
+
+/** Whether `health` is the new host and not the old one: another process, or one with the wanted version and key. */
+export function isNewHost(health, old, version, key) {
+  return Boolean(health && (health.pid !== old?.pid || (health.version === version && health.key === key)));
+}
+
 async function startHost() {
   const want = codeVersion();
+  const env = { ...process.env, ...NODE_ENV };
+  const wantKey = keyPrint(env.BOB_API_KEY);
   const health = await hostHealth();
-  if (health && (health.version === want || health.session)) return health;
+  if (reusable(health, want, wantKey)) return health;
   if (health) {
     await hostRequest("POST", "/shutdown", {}).catch(() => {});
-    await new Promise((r) => setTimeout(r, 500));
+    // Until the old host has stopped answering (or another one has taken over), so it isn't taken for the new one and the new one finds the socket free.
+    // By the clock: each health check can itself take up to 3 s.
+    for (const deadline = Date.now() + STOP_WAIT_MS; Date.now() < deadline; ) {
+      if (hostStopped(await hostHealth(), health)) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
   }
   mkdirSync(HACKER_HOME, { recursive: true });
   const logFd = openSync(join(HACKER_HOME, "host.log"), "a");
   // Detached: the terminals outlive a dev-server restart.
-  const child = spawn(NODE, [HOST_SCRIPT], { detached: true, stdio: ["ignore", logFd, logFd], env: { ...process.env, ...NODE_ENV } });
+  const child = spawn(NODE, [HOST_SCRIPT], { detached: true, stdio: ["ignore", logFd, logFd], env });
   closeSync(logFd);
   // A Node that can't be started (removed by an upgrade while this process ran) is reported, not thrown at the server.
   let failed = null;
@@ -178,7 +210,7 @@ async function startHost() {
     await new Promise((r) => setTimeout(r, 250));
     if (failed) throw new Error(`The terminal host didn't start: ${failed.message}`);
     const h = await hostHealth();
-    if (h) return h;
+    if (isNewHost(h, health, want, wantKey)) return h;
   }
   throw new Error(`The terminal host didn't start — see ${join(HACKER_HOME, "host.log")}.`);
 }

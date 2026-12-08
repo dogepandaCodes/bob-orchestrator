@@ -23,6 +23,11 @@ Windows; what differs on Windows is in [Windows app](windows-app.md).
    (`ORCHESTRATOR_PORT` to change it). A port in use gives an error dialog and quits.
 4. Opens one window on `http://localhost:8444`.
 
+The shell is read once at launch, so a `BOB_API_KEY` changed in the profile later is not seen by
+that step. Each time dev mode opens, the app reads the shell again (5 s limit, not on Windows) for
+that variable only: a non-empty key there replaces the app's; a shell that can't be read, or has no
+key, changes nothing. See [processes](../architecture/processes.md).
+
 The server serves `dist/` (hashed assets cached for good, the page itself never) and mounts the
 bridge. Until the user chooses a project, the MCP server works in an empty folder,
 `~/Library/Application Support/Orchestrator/Choose a project`, never the home folder.

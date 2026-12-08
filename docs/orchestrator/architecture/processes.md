@@ -8,7 +8,7 @@
 | Process | Started by | Connection | Stops when |
 |---|---|---|---|
 | `vite` dev server | The `dev` script | HTTP on `PORT` (default `8443`), host `FIGMA_DEV_SERVER_HOST` (default `0.0.0.0`), `strictPort` | Stopped by hand |
-| Desktop app | The user, from the Dock or Finder | An Electron window on the app's server; reads the login shell's environment first | Its window closes, or the user quits |
+| Desktop app | The user, from the Dock or Finder | An Electron window on the app's server; reads the login shell's environment first, and again for `BOB_API_KEY` when dev mode opens (not on Windows) | Its window closes, or the user quits |
 | App's server | The desktop app, in its own process (or `node mcp/web/serve.mjs`) | HTTP on `127.0.0.1:8444` (`ORCHESTRATOR_PORT`, or `PORT` when run alone): the built page and the bridge | The app quits |
 | MCP server, web copy | The bridge (dev server or app's server), on the first `/bob-api` request that needs it | Node with the bridge's environment; JSON-RPC over stdin and stdout; stderr lines logged as `[bob]` | The server closes, or (dev server) an `.mjs` file in the server's folder changes |
 | MCP server, client copy | An MCP client from `.mcp.json` | The client's stdio | The client closes stdin |
@@ -24,6 +24,7 @@
 - The bridge starts it lazily and sends `initialize` with protocol version `2025-06-18` and
   client name `orchestrator-web`, then `notifications/initialized`.
 - A crash rejects every waiting request; the next request starts a fresh copy.
+- A copy remembers a fingerprint of the `BOB_API_KEY` it started with. A request that finds the bridge's key changed, and the copy with no request in flight, retires it and starts a fresh copy; a busy copy is left alone.
 - Changing a server `.mjs` file kills the running copy, so the next request runs the new code.
 - An aborted page request sends `notifications/cancelled` for that request id, which aborts the
   Bob run behind it.
@@ -41,8 +42,9 @@
 
 - The bridge starts it detached, so it survives a dev-server restart, with its output appended
   to `~/.orchestrator/hacker/host.log`.
-- A host whose code version differs from the files on disk is replaced, but only while no
-  session is open in it.
+- A host whose code version, or `BOB_API_KEY` fingerprint (its `key` in `/health`), differs from what the bridge would start one with is replaced, but only while no session is open in it. A host too old to report `key` is replaced the same way.
+- A replacement asks the old host to shut down and waits up to about five seconds, until nothing answers or another process does. It then starts the new host, and accepts as ready only a host with another `pid`, or with the right version and key. The page's WebSocket to the old host drops and reconnects.
+- A host's panes inherit its environment, so a key changed after it started reaches them only through such a replacement. In the desktop app on macOS, opening dev mode first reads the login shell again, bounded to 5 s, and takes a non-empty `BOB_API_KEY` from it; a shell that can't be read, or has no key, leaves the current one. The key is never logged.
 - Simultaneous start requests share one start, a new host binds the socket only if no live host
   answers on it, and a host removes the socket file on exit only if it is still its own.
 - The MCP server under the CLI posts each role run to the host's `/team/run`; if the socket is
@@ -63,7 +65,7 @@
 | `BOB_MAX_PARALLEL` | MCP server, terminal host | Bob runs at once; default `3`, minimum `1` |
 | `ORCHESTRATOR_MAX_TURNS` | MCP server, terminal host | Optional turn cap per Bob run; none by default |
 | `ORCHESTRATOR_RUN_TIMEOUT` | MCP server, terminal host | Optional time cap per Bob run, in seconds; none by default |
-| `BOB_API_KEY` | MCP server | Only whether it is set, for the status report |
+| `BOB_API_KEY` | MCP server, terminal host | Whether it is set, for the status report; the host's panes and the MCP server's Bob runs inherit it; only a fingerprint of it is compared or reported |
 | `ELECTRON_RUN_AS_NODE` | The desktop app's own executable | Set by `mcp/node.mjs` on the MCP server and terminal host it starts, so they run as Node; panes drop it |
 | `ORCHESTRATOR_PORT` | Desktop app | Its server's port; default `8444` |
 | `ORCHESTRATOR_SMOKE` | Desktop app | Loads the page with no window, logs whether it rendered, and quits |
