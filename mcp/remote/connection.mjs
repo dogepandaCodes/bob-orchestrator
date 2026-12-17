@@ -142,6 +142,14 @@ function idle() {
  * ORCHESTRATOR_SSH or `ssh` on the PATH.
  * → { state(), hosts(), connect(input), answer(id, value), disconnect(), target(), shutdown() }
  */
+const SHELL_NAME = /^[A-Za-z0-9._-]{1,32}$/;
+
+/** The agent's word on Bob's key: { set, shell (the login shell's name), from (the shell whose profile had it, or null) }. Never the key. */
+export function bobKeyInfo(m) {
+  const name = (v) => (typeof v === "string" && SHELL_NAME.test(v) ? v : null);
+  return { set: m?.set === true, shell: name(m?.shell) ?? "sh", from: m?.set === true ? name(m?.from) : null };
+}
+
 export function createRemote({ log = () => {}, home = process.env.ORCHESTRATOR_HOME || join(homedir(), ".orchestrator"), ssh = process.env.ORCHESTRATOR_SSH || "ssh" } = {}) {
   const recentFile = join(home, "remote.json");
   // The control and forwarded sockets. A socket's path must fit in 104 bytes (macOS), and ssh adds
@@ -355,6 +363,7 @@ export function createRemote({ log = () => {}, home = process.env.ORCHESTRATOR_H
         bob: Boolean(info.bob),
         version,
         pty: null,
+        bobKey: null,
       },
     });
 
@@ -394,6 +403,7 @@ export function createRemote({ log = () => {}, home = process.env.ORCHESTRATOR_H
         const m = parseMarks(line);
         if (typeof m.step === "string" && conn === c && state.phase === "connecting") set({ step: m.step.replace("this host", c.host) });
         if (typeof m.pty === "boolean") set({ info: { ...state.info, pty: m.pty } });
+        if (m.bobKey && typeof m.bobKey === "object") set({ info: { ...state.info, bobKey: bobKeyInfo(m.bobKey) } });
         if (typeof m.error === "string") fail(new Error(m.error));
         if (m.ready && typeof m.ready === "object") done(m.ready);
       });

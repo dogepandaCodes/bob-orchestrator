@@ -31,7 +31,7 @@ Source paths are relative to the repository root. Aliases:
 | CHUNK-04 | Team tools and playbook | `{m}repo.mjs`, `{m}playbook.mjs` (incl. `read_knowledge`), `{m}gitops.mjs`, `{m}approvals.mjs`, `{l}approvals.ts`, `{c}ApprovalPrompt.tsx` | Every model-facing tool, route scanner, playbook | `team-tools` | COMPLETED |
 | CHUNK-05 | Bob roles | `{m}bob.mjs`, `{m}roles.mjs`, `{m}roles/custom_modes.yaml`, `{m}bobstore.mjs`, `{m}skills.mjs` | Running Bob, role modes, reports, skills | `bob-roles` | COMPLETED |
 | CHUNK-06 | Changes and worktrees | `{m}changes.mjs`, `{m}kgupdates.mjs` | Change lifecycle, apply, discard | `changes` | COMPLETED |
-| CHUNK-07 | Repositories | `{m}workspace.mjs`, `{m}folder-dialog.js` | Repo list, selection, folder dialog | `repositories` | COMPLETED |
+| CHUNK-07 | Repositories | `{m}workspace.mjs`, `{m}multirepo.mjs`, `{m}folder-dialog.js` | Repo list, selection, folder dialog | `repositories` | COMPLETED |
 | CHUNK-08 | Bridge | `{m}web/api.mjs`, `vite.config.ts` (`bobBridge`), `{l}bridgeStale.ts`, `{c}BridgeStaleBanner.tsx` | `/bob-api` routes, local-only checks, ICA forwarder | `bridge` | COMPLETED |
 | CHUNK-09 | Dev mode | `{t}*`, `{m}panes.mjs`, `{m}outside.mjs`, `{m}devsessions.mjs`, `{m}knowledge.mjs`, `{c}HackerLaunch.tsx`, `{c}HackerWorkspace.tsx`, `{c}TermView.tsx`, `{c}KnowledgeTree.tsx`, `{c}KnowledgeReader.tsx`, `{l}term.ts`, `{l}termSocket.ts`, `{l}keepPlace.ts`, `{l}termWheel.ts`, `{l}termUnderline.ts`, `{l}agentKeys.ts`, `{l}resumeAuth.ts`, `{l}knowledge.ts`, `{l}kgPane.ts` | Terminal host, CLIs, panes, models | `dev-mode` | COMPLETED |
 | CHUNK-10 | Chat and providers | `{l}useChat.ts`, `{l}providers/*`, `{l}keys.ts`, `{l}ica.ts` | Chat loop, provider adapters, keys, ICA | `chat` | COMPLETED |

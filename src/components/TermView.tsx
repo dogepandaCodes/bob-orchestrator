@@ -8,6 +8,7 @@ import { registerHold } from "../lib/termHold";
 import { programOwnsWheel, takeLines, wheelLines, wheelPixels, takePageKeys } from "../lib/termWheel";
 import { quietTrailingUnderline, type SpanLike } from "../lib/termUnderline";
 import { isLogoText, logoRows } from "../lib/termLogo";
+import { copyOnRequest } from "../lib/termClipboard";
 
 /**
  * One dev-mode pane, drawn with xterm.js. The terminal itself lives in the
@@ -89,6 +90,8 @@ export default function TermView({
       scrollback: 5000,
       allowProposedApi: true,
       macOptionIsMeta: true,
+      // Option-drag selects the terminal's own text even while the program takes the mouse (Codex does).
+      macOptionClickForcesSelection: true,
       minimumContrastRatio: minContrast,
       theme,
     });
@@ -99,6 +102,9 @@ export default function TermView({
     fit.current = f;
 
     const place = keepPlace(t);
+    // A program's copy request (OSC 52), such as Codex's on a selection, goes to the page's clipboard. Snapshots are
+    // serialized screens with no such requests in them, so a reconnect never copies again.
+    const copying = copyOnRequest(t);
     let disposed = false;
 
     // The wheel: scrolls the normal-buffer history over the margin or when the program has mouse reporting on.
@@ -291,6 +297,7 @@ export default function TermView({
       unhold();
       ro.disconnect();
       typed.dispose();
+      copying.dispose();
       off();
       t.dispose();
       term.current = null;

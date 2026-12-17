@@ -31,7 +31,8 @@ The comparison uses the folder's real path, so a symlink into a refused folder i
 
 On a [remote host](../remote/overview.md), **Choose folder...** opens a folder browser in the page
 instead of the OS dialog, which would open on the host's own screen. It lists one folder's
-subfolders at a time through `orchestrator/listFolder`, marks git checkouts, takes a typed path,
+subfolders at a time through `orchestrator/listFolder`, marks git checkouts and says how many
+checkouts a folder that isn't one holds (`repos`), takes a typed path,
 and does not offer the home folder or `/` themselves. Pasting a path works too.
 
 ## Saved state
@@ -44,18 +45,21 @@ versions kept it, is read instead.
 ## Repo list
 
 `orchestrator/status` returns `repos` with `current` and `recent`. Each entry has `path`,
-`display` (home shown as `~`), `name`, `exists` and `git` (whether `git rev-parse` finds a
-repository). Recent entries that no longer exist are left out.
+`display` (home shown as `~`), `name`, `exists` and `git`: whether `git rev-parse` finds a
+repository, or the folder is a [multi-repo workspace](multi-repo.md), whose repositories `repos`
+names. Recent entries that no longer exist are left out.
 
 ## Effects of the repo
 
 - The route scanner, delegate runs and skill listing read it.
-- The change tools are offered only when it is inside a git repository.
+- The change tools are offered only when it is inside a git repository or is a multi-repo
+  workspace.
 - A change's worktree mirrors the same subfolder of the repository.
 - A tool call records the repo it started in, in its trace.
 
 ## See Also
 
 - [folder dialog, native picker](folder-dialog.md) -- how a folder is chosen
+- [multi-repo workspace](multi-repo.md) -- a folder of git checkouts side by side
 - [changes, worktree](../changes/lifecycle.md) -- how the repo's git state is used
 - [runtime files, state](../runtime-files/overview.md) -- where the choice is saved

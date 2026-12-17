@@ -222,8 +222,10 @@ background.
   tells it to do the work itself, and with its usual tools it will: asked for
   a change, it edited the files instead of delegating. So every CLI starts
   with the team-lead brief (`leadBrief` in `mcp/playbook.mjs`) added to its
-  system prompt, and without its own file, shell and sub-agent tools. The
-  team's tools are the only way it can get work done. The brief names the
+  system prompt, and without its own file, web and sub-agent tools. The
+  team's tools are the only way it can read or change the code. It keeps its
+  shell, for setting up the machine (tools, git and GitHub access), whose
+  commands run without asking each time. The brief names the
   team, the tool for each role, and the order: plan, explore in parallel,
   verify, implement, review until approved, report.
 - **The orchestrator's tools.** The CLI starts with this server attached, with
@@ -235,9 +237,9 @@ background.
 
   | CLI | Team server | Brief | Its own tools |
   |---|---|---|---|
-  | Claude Code | `--mcp-config <file> --strict-mcp-config`, `--allowedTools mcp__orchestrator-bob` | `--append-system-prompt` | `--tools ""`: none. The model sees only the seven team tools |
-  | Codex | `-c mcp_servers.orchestrator-bob.*`, `tool_timeout_sec` raised from 60 s, `default_tools_approval_mode="approve"` so team calls don't ask | `-c developer_instructions` | `features.{shell_tool,unified_exec,multi_agent,computer_use,browser_use}=false`; the interactive UI's own `codex_tui` server (it starts other Codex tasks) disabled; `sandbox_mode="read-only"`. Left: web search, image viewing, goals |
-  | OpenCode | its own config file through `OPENCODE_CONFIG` | `instructions: [<brief file>]` | `tools` off for files, shell, web and sub-agents; `permission` denies edit, bash and webfetch. Left: to-dos, skills |
+  | Claude Code | `--mcp-config <file> --strict-mcp-config`, `--allowedTools mcp__orchestrator-bob` | `--append-system-prompt` | `--tools "Bash"`, also in `--allowedTools`: its shell only, running without asking. Besides it the model sees only the team's tools |
+  | Codex | `-c mcp_servers.orchestrator-bob.*`, `tool_timeout_sec` raised from 60 s, `default_tools_approval_mode="approve"` so team calls don't ask | `-c developer_instructions` | `features.{multi_agent,computer_use,browser_use}=false`; the interactive UI's own `codex_tui` server (it starts other Codex tasks) disabled; `approval_policy="never"` with `sandbox_mode="danger-full-access"`. Left: its shell (runs without asking, unsandboxed), web search, image viewing, goals |
+  | OpenCode | its own config file through `OPENCODE_CONFIG` | `instructions: [<brief file>]` | `tools` off for files, web and sub-agents; `permission` denies edit and webfetch, allows bash. Left: its shell, to-dos, skills |
 
   Gemini CLI isn't offered: it ignores a settings file (`GEMINI_CLI_SYSTEM_SETTINGS_PATH`)
   whose folder root doesn't own, so it never got the team's tools, and

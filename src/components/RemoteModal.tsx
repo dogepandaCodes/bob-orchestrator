@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { answerRemote, connectRemote, disconnectRemote, sshHosts, type RemoteState, type SshHost } from "../lib/remote";
+import { answerRemote, connectRemote, disconnectRemote, sshHosts, type RemoteInfo, type RemoteState, type SshHost } from "../lib/remote";
 
 /** The remote mark, two chevrons facing apart, as in an editor's remote button. */
 export function RemoteIcon({ size = 17 }: { size?: number }) {
@@ -211,6 +211,12 @@ export function RemoteModal({ state, onClose }: { state: RemoteState; onClose: (
               </dd>
               <dt style={quiet}>Bob Shell</dt>
               <dd style={{ color: state.info.bob ? "var(--fg)" : "#e2a336" }}>{state.info.bob ? "Installed" : "Not found. Install it on the host, then reconnect."}</dd>
+              {state.info.bobKey && (
+                <>
+                  <dt style={quiet}>Bob key</dt>
+                  <dd style={{ color: state.info.bobKey.set ? "var(--fg)" : "#e2a336" }}>{bobKeyLine(state.info.bobKey)}</dd>
+                </>
+              )}
               <dt style={quiet}>git</dt>
               <dd style={{ color: state.info.git ? "var(--fg)" : "#e2a336" }}>{state.info.git ? "Installed" : "Not found: changes need it."}</dd>
               <dt style={quiet}>Terminals</dt>
@@ -330,4 +336,14 @@ export function RemoteBanner({ state, onOpen }: { state: RemoteState | null; onO
       </button>
     </div>
   );
+}
+
+const PROFILE: Record<string, string> = { bash: "~/.bashrc", zsh: "~/.zshrc", fish: "~/.config/fish/config.fish", ksh: "~/.kshrc" };
+const profileOf = (shell: string) => PROFILE[shell] ?? "your shell profile";
+
+/** What the panel says of BOB_API_KEY on the host (mcp/remote/agent.mjs found it, or didn't). */
+function bobKeyLine(k: NonNullable<RemoteInfo["bobKey"]>): string {
+  if (!k.set) return `Not set. Bob can't sign in on this host without it: add export BOB_API_KEY="your-key" to ${profileOf(k.shell)} there (the login shell is ${k.shell}), then reconnect.`;
+  if (k.from && k.from !== k.shell) return `Set, from ${profileOf(k.from)}. The login shell, ${k.shell}, doesn't export it; adding it to ${profileOf(k.shell)} makes it apply everywhere.`;
+  return "Set";
 }

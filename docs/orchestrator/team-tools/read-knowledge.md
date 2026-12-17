@@ -22,6 +22,9 @@ Markdown only, inside the repo, not protected, at most 1,000,000 bytes. A page r
 ## Index
 
 - A first line naming the repo and saying the code wins where a page disagrees.
+- In a [multi-repo workspace](../repositories/multi-repo.md), a line naming its repositories;
+  each graph's `#` line, and each other component's, adds `[repository <name>]`, and paths start
+  with the repository's folder. With no graph, it names the repositories it searched.
 - Per docs submodule, a line giving the commit its pages are from and saying edits to them land
   in the user's checkout of it; then each of the pane's notes, as `Note: ...`.
 - Per own graph, a `#` line with its title and root `overview.md`, then its description.

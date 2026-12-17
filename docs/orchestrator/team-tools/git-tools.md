@@ -4,9 +4,9 @@
 # Git Tools
 
 The team lead has no shell, so these tools are the only git it runs. They are offered wherever
-the current repo is inside a git repository, run in the chosen folder (which may be part of a
-larger repository), and return their result through the [security filter](../mcp-server/security-filter.md)
-like every tool.
+the current repo is in a git repository or is a [multi-repo workspace](../repositories/multi-repo.md),
+run in the chosen folder (which may be part of a larger repository), and return their result
+through the [security filter](../mcp-server/security-filter.md) like every tool.
 
 | Tool | Arguments | Runs | Waits for the user |
 |---|---|---|---|
@@ -32,7 +32,10 @@ how far `HEAD` is behind the remote's default branch; in the outer repository it
 submodules, marking ones with changes or new commits and ones not checked out. A commit of the
 whole outer folder leaves submodule pointers out and names them, like credentials files; a
 pointer is committed only when named in `files`. So docs committed on a branch of the docs
-repository are never pinned by accident before their pull request merges.
+repository are never pinned by accident before their pull request merges. In a multi-repo
+workspace, `repository` names one repository by folder name (`lsfcli`), or a submodule of one
+(`lsfcli/sc-dev-docs`); every tool but `git_status` refuses without it, naming them, and
+`git_status` without it reports on each repository in turn, under `## <name>`.
 
 ## What each refuses
 

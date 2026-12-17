@@ -29,6 +29,8 @@ export interface RemoteInfo {
   version: string;
   /** Whether dev mode's terminals can run there; null until the host has said. */
   pty: boolean | null;
+  /** Whether Bob's key is set there: `shell` is the login shell's name, `from` the shell whose profile had it. Null until the host has said. */
+  bobKey: { set: boolean; shell: string; from: string | null } | null;
 }
 
 export interface RemoteState {

@@ -68,7 +68,10 @@ export interface BobRepo {
   display: string;
   name: string;
   exists: boolean;
+  /** Changes and the git tools work here: it is inside a git repository, or a folder of them. */
   git: boolean;
+  /** A multi-repo workspace: the git checkouts it holds side by side, by folder name. */
+  repos?: string[];
 }
 
 /** The server's own report — `orchestrator/status` in mcp/server.mjs. */

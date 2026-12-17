@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isForbiddenPath } from "./redact.mjs";
 import { addUpdate, pendingUpdates } from "./kgupdates.mjs";
+import { workspaceRepos } from "./multirepo.mjs";
 
 /**
  * The repo's knowledge graph, for dev mode's knowledge graph pane: code-traced
@@ -324,10 +325,14 @@ function readPins() {
  * `root` is the root folder's path relative to the repo.
  */
 export function setKnowledgePin(repoPath, root, value) {
-  const repo = realpathSync(repoPath);
-  const rel = String(root ?? "").trim();
-  if (!rel || !graphInfo(repo).roots.some((r) => r.rel === rel)) throw refuse(`${rel} isn't a knowledge graph root in this repository.`);
+  const workspace = realpathSync(repoPath);
+  const asked = String(root ?? "").trim();
+  const found = asked ? graphInfo(workspace).roots.find((r) => r.rel === asked) : null;
+  if (!found) throw refuse(`${asked} isn't a knowledge graph root in this repository.`);
   if (value !== true && value !== false && value !== null) throw refuse("value must be true, false or null.");
+  // In a multi-repo workspace the pin is the repository's own, kept as if it were opened alone.
+  const repo = found.repoPath ?? workspace;
+  const rel = found.repoRel ?? asked;
   const pins = readPins();
   const mine = { ...(pins[repo] ?? {}) };
   if (value === null) delete mine[rel];
@@ -338,7 +343,7 @@ export function setKnowledgePin(repoPath, root, value) {
   const tmp = `${PINS}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(pins, null, 2)}\n`);
   renameSync(tmp, PINS);
-  return knowledgeGraphs(repo);
+  return knowledgeGraphs(workspace);
 }
 
 /* ------------------------------------------------- fetching a docs submodule */
@@ -439,7 +444,7 @@ const ROLE_ORDER = { own: 0, used: 1, other: 2 };
  * the root's plan maps, or null), own first, then used, then other; the docs
  * submodules; and notes.
  */
-function graphInfo(repo) {
+function repoGraphInfo(repo) {
   const subs = submodules(repo);
   const indexed = indexedRoots(repo, subs);
   const names = repoNames(repo);
@@ -468,6 +473,40 @@ function graphInfo(repo) {
   roots.sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.dir.length - b.dir.length || a.dir.localeCompare(b.dir));
   const agentsText = indexed.agents.map((f) => readText(join(repo, f))).join("\n");
   return { roots, ...docsSources(repo, subs, roots, agentsText) };
+}
+
+/**
+ * As repoGraphInfo, for any workspace. In a multi-repo workspace (multirepo.mjs)
+ * each repository's graphs are found as if it were opened alone, then given
+ * paths from the workspace (lsfcli/docs/...) and `repo`, the repository's
+ * folder name: its plan's code paths start there (codeAt), its sources and
+ * notes say which repository they are about.
+ */
+function graphInfo(dir) {
+  const repos = workspaceRepos(dir);
+  if (!repos) return repoGraphInfo(dir);
+  const roots = [];
+  const sources = [];
+  const notes = [];
+  for (const r of repos) {
+    const info = repoGraphInfo(r.path);
+    for (const root of info.roots) {
+      roots.push({
+        ...root,
+        rel: posix(relative(dir, root.dir)),
+        sub: root.sub ? `${r.name}/${root.sub}` : null,
+        codeAt: root.codeAt === null ? null : `${r.name}/${root.codeAt}`,
+        repo: r.name,
+        repoPath: r.path,
+        // A root's own rel in its repository: what the user's pins are kept by.
+        repoRel: root.rel,
+      });
+    }
+    sources.push(...info.sources.map((src) => ({ ...src, path: `${r.name}/${src.path}`, repo: r.name })));
+    notes.push(...info.notes.map((n) => ({ ...n, key: `${r.name}:${n.key}`, text: `In ${r.name}: ${n.text}` })));
+  }
+  roots.sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.repo.localeCompare(b.repo) || a.dir.length - b.dir.length);
+  return { roots, sources, notes, repos: repos.map((r) => r.name) };
 }
 
 /** The folders where the repo's knowledge graphs start: its own first, then shortest path first. */
@@ -502,7 +541,15 @@ export function knowledgeGraphs(repoPath) {
     // A root another graph already reaches is shown there, not twice.
     if (state.folders.has(root.dir)) continue;
     const node = folderNode(repo, root.dir, 0, state);
-    graphs.push({ ...node, role: root.role, root: root.rel, ...(root.why ? { why: root.why } : {}), ...(root.pinned !== undefined ? { pinned: root.pinned } : {}), ...(root.role === "other" ? { other: true } : {}) });
+    graphs.push({
+      ...node,
+      role: root.role,
+      root: root.rel,
+      ...(root.repo ? { repo: root.repo } : {}),
+      ...(root.why ? { why: root.why } : {}),
+      ...(root.pinned !== undefined ? { pinned: root.pinned } : {}),
+      ...(root.role === "other" ? { other: true } : {}),
+    });
     if (state.nodes >= MAX_NODES) {
       state.truncated = true;
       break;
@@ -515,6 +562,8 @@ export function knowledgeGraphs(repoPath) {
     pending: graphs.reduce((n, g) => n + (g.pending ?? 0), 0),
     sources: info.sources,
     notes: info.notes,
+    // A multi-repo workspace: its repositories, by folder name; each graph's `repo` is one of them.
+    ...(info.repos ? { repos: info.repos } : {}),
   };
 }
 
@@ -545,13 +594,17 @@ const MAX_INDEX_ENTRIES = 500;
  * repo's own graphs, with summaries, then each other component's entry page.
  */
 export function knowledgeIndexText(repoPath) {
-  const { repo, graphs, sources, notes } = knowledgeGraphs(repoPath);
+  const { repo, graphs, sources, notes, repos } = knowledgeGraphs(repoPath);
   const about = [
+    ...(repos
+      ? [`${repo} is a folder of ${repos.length} git repositories side by side: ${repos.join(", ")}. Each one's graphs are its own; their paths start with the repository's folder.`]
+      : []),
     ...sources.map((s) => `Pages under ${s.path}/ come from the ${s.path} submodule at ${s.commit}${s.date ? ` (${s.date})` : ""}, a separate repository; edits to them land in the user's checkout of it.`),
     ...notes.map((n) => `Note: ${n.text}`),
   ];
   if (!graphs.length) {
-    return [`No knowledge graph in ${repo}: no folder holds overview.md with master_doc_plan.md, and no AGENTS.md links to one.`, ...about].join("\n");
+    const where = repos ? `any of ${repos.join(", ")}` : repo;
+    return [`No knowledge graph in ${where}: no folder holds overview.md with master_doc_plan.md, and no AGENTS.md links to one.`, ...about].join("\n");
   }
   const lines = [];
   let entries = 0;
@@ -569,14 +622,15 @@ export function knowledgeIndexText(repoPath) {
   };
   for (const g of graphs.filter((g) => !g.other)) {
     const role = g.role === "used" ? ` -- a graph this repository uses (${g.why}), not its own: edit it only when changing the code it documents` : "";
-    lines.push(`# ${g.title} (${g.path})${role}${g.description ? `\n${g.description}` : ""}`);
+    const owner = g.repo ? ` [repository ${g.repo}]` : "";
+    lines.push(`# ${g.title} (${g.path})${owner}${role}${g.description ? `\n${g.description}` : ""}`);
     walk(g, 0);
   }
   if (entries > MAX_INDEX_ENTRIES) lines.push(`(Only the first ${MAX_INDEX_ENTRIES} entries are listed; read a folder's overview.md for the rest.)`);
   const others = graphs.filter((g) => g.other);
   if (others.length) {
     lines.push("", "# Other components (other repositories' docs; read their overview.md when a task crosses into them)");
-    for (const g of others) lines.push(`- ${g.title} (${g.path})${g.description ? ` -- ${g.description}` : ""}`);
+    for (const g of others) lines.push(`- ${g.title} (${g.path})${g.repo ? ` [repository ${g.repo}]` : ""}${g.description ? ` -- ${g.description}` : ""}`);
   }
   return [
     `Knowledge graph of ${repo}: code-traced documentation. Read the pages a task touches with read_knowledge and a path; the code wins where they disagree.`,

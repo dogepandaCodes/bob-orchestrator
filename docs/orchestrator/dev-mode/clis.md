@@ -4,8 +4,11 @@
 # Orchestrator CLIs
 
 The top pane runs one CLI from the chosen repo. It gets the team's MCP server and the team-lead
-brief, and its own file, shell and sub-agent tools are turned off, so the team's tools are its
-only way to act. The user's own CLI configuration is not edited.
+brief, and its own file, web and sub-agent tools are turned off, so the team's tools are its
+only way to read or change the code. It keeps its own shell, for setting up the machine (installed
+tools, the project's setup, git and GitHub access), and its commands run without asking the user
+each time; the brief has it say what each does first and ask in the conversation before one that
+deletes or overwrites. The user's own CLI configuration is not edited.
 
 ## CLIs
 
@@ -28,9 +31,9 @@ drops variables a parent agent session would hand down (`CLAUDECODE`, `CLAUDE_PI
 
 | CLI | Team server | Brief | Own tools |
 |---|---|---|---|
-| Claude Code | `--mcp-config <file>` `--strict-mcp-config`, `--allowedTools mcp__orchestrator-bob` | `--append-system-prompt` | `--tools ""` |
-| Codex | `-c mcp_servers.orchestrator-bob.<key>=...`, with `tool_timeout_sec`, `startup_timeout_sec=30`, `default_tools_approval_mode="approve"` | `-c developer_instructions=...` | `features.shell_tool`, `unified_exec`, `multi_agent`, `computer_use`, `browser_use` set `false`; the `codex_tui` server disabled; `sandbox_mode="read-only"` |
-| OpenCode | Its own config file through `OPENCODE_CONFIG` | `instructions` naming a brief file | `tools` off for files, shell, web and sub-agents; `permission` denies `edit`, `bash`, `webfetch` |
+| Claude Code | `--mcp-config <file>` `--strict-mcp-config`, `--allowedTools mcp__orchestrator-bob` | `--append-system-prompt` | `--tools "Bash"`: its shell only, also in `--allowedTools`, so it runs without asking |
+| Codex | `-c mcp_servers.orchestrator-bob.<key>=...`, with `tool_timeout_sec`, `startup_timeout_sec=30`, `default_tools_approval_mode="approve"` | `-c developer_instructions=...` | `features.multi_agent`, `computer_use`, `browser_use` set `false`; the `codex_tui` server disabled; its shell (`shell_tool`, `unified_exec`) left on, with `approval_policy="never"` and `sandbox_mode="danger-full-access"`: commands run without asking and outside the sandbox, which would refuse writes outside the repo and the network that setup needs |
+| OpenCode | Its own config file through `OPENCODE_CONFIG` | `instructions` naming a brief file | `tools` off for files, web and sub-agents; `bash` left on; `permission` denies `edit` and `webfetch` and allows `bash` without asking |
 
 Codex runs in its alternate screen (its welcome animation needs it) and the page translates the wheel.
 

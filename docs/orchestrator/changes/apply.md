@@ -29,6 +29,12 @@ checkout, each submodule's part in the user's checkout of that submodule. Every 
 or a submodule no longer checked out, writes nothing anywhere. Its edits stay uncommitted in the
 submodule, on whatever commit it has checked out; `inSubmodules` lists them.
 
+A change in a [multi-repo workspace](../repositories/multi-repo.md) is applied the same way, one
+part per repository and per submodule of one, each in the user's checkout of it, all checked
+before any is written. A repository gone from the workspace stops it with nothing written.
+`inRepos` lists each repository's files; the worktrees, the root folder and each repository's
+branch are removed after.
+
 ## Two ways in
 
 | Caller | Route | Condition |
@@ -51,7 +57,8 @@ On success the trace has `source: "git"`, `change_id`, `round`, `change_status: 
 knowledge-graph pages, the text adds a sentence saying N page(s) are highlighted until the user
 approves them. Edits in a submodule add one saying they are committed in that repository, on a
 branch of it, and reach other repositories through a pull request there; the git tools act on
-the outer repository only.
+the outer repository only. In a multi-repo workspace the text names each repository's edits and
+says to commit each with the git tools' `repository` set to its folder name.
 
 ## Discarding
 

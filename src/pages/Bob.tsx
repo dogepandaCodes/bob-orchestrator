@@ -474,8 +474,12 @@ function RepoRow({
         <span className="text-[13px]" style={{ color: "var(--fg)" }}>{repo.name}</span>
         <span className="mono text-[11.5px] ml-2 break-all" style={{ color: "var(--muted)" }}>{repo.display}</span>
       </div>
-      <span className="text-[11px] shrink-0" style={{ color: repo.git ? "var(--muted)" : "#e2a336" }}>
-        {repo.git ? "git" : "no git · read-only"}
+      <span
+        className="text-[11px] shrink-0 max-w-[40%] truncate"
+        style={{ color: repo.git ? "var(--muted)" : "#e2a336" }}
+        title={repo.repos?.length ? `A folder of git repositories, worked on side by side: ${repo.repos.join(", ")}` : undefined}
+      >
+        {repo.repos?.length ? `${repo.repos.length} repos · ${repo.repos.join(", ")}` : repo.git ? "git" : "no git · read-only"}
       </span>
       {current ? (
         <span className="text-[11.5px] shrink-0 w-[52px] text-right" style={{ color: "var(--muted)" }}>current</span>
@@ -764,6 +768,7 @@ export function Bob({
             <StatusRow label="Repository" ok={status ? true : null}>
               {status ? <span className="mono">{status.repos.current.display}</span> : "—"}
               {status && !status.git && " · not under git, so the implementer is off"}
+              {status?.repos.current.repos?.length ? ` · ${status.repos.current.repos.length} repositories side by side: ${status.repos.current.repos.join(", ")}` : null}
             </StatusRow>
           </div>
         </div>

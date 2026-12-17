@@ -25,6 +25,8 @@ export interface KnowledgeNode {
   why?: string;
   /** A top folder: the user's pin, when there is one (true: used, false: other). */
   pinned?: boolean;
+  /** A top folder in a multi-repo workspace: the repository it belongs to, by folder name. */
+  repo?: string;
   children?: KnowledgeNode[];
 }
 
@@ -50,6 +52,8 @@ export interface KnowledgeGraphs {
   sources: KnowledgeSource[];
   /** What the user should know about the docs: a submodule being fetched, not checked out, or behind. */
   notes: KnowledgeNote[];
+  /** A multi-repo workspace: its git repositories, by folder name, each searched for graphs as if opened alone. */
+  repos?: string[];
 }
 
 export interface KnowledgeNote {

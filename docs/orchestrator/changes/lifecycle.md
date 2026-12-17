@@ -8,8 +8,9 @@ applied or discarded. Records live on disk, so every server copy sees the same c
 
 ## Creating a change
 
-1. The repo's top level comes from `git rev-parse --show-toplevel`; outside a repository the call
-   fails.
+1. The repo's top level comes from `git rev-parse --show-toplevel`. Outside a repository, a
+   [multi-repo workspace](../repositories/multi-repo.md) gets a change of its own kind (below);
+   any other folder fails.
 2. The base is a commit of the whole working state: `HEAD`'s tree, staged and unstaged edits,
    and untracked files git does not ignore. It is built with `git add -A` into a temporary index
    file (`GIT_INDEX_FILE`), `git write-tree` and `git commit-tree`, so the user's checkout and
@@ -30,6 +31,16 @@ applied or discarded. Records live on disk, so every server copy sees the same c
 
 Ignored files are not carried into the copy.
 
+## In a multi-repo workspace
+
+The worktree root is a plain folder. Each repository gets steps 2, 4 and 5 at
+`<root>/<folder name>`, its own `orchestrator/<id>` branch in its own repository; one that fails
+removes what was made. Step 6 covers every worktree, and the implementer's workspace is the root.
+The record's `repo` is the workspace itself, and `repos` holds `{ path, worktree, base, subs }` per
+repository (`path` its folder name) instead of the top-level `base` and `subs`. Rounds, diffs and
+heads go through each repository and its submodules in order, paths prefixed with the folder name
+(`cli/cmd/logon.go`). `strayFiles` names what the implementer left in the root outside them.
+
 ## Rounds
 
 After each implementer run, everything in the worktree but its submodule paths is staged and, if
@@ -49,6 +60,7 @@ repository's hooks do not run on its behalf.
 |---|---|
 | `id`, `branch`, `base` | Identity, branch name, base commit |
 | `subs` | `{ path, worktree, base }` per submodule worktree |
+| `repos` | In a multi-repo workspace: `{ path, worktree, base, subs }` per repository |
 | `repo`, `workspace`, `worktree` | Repo top level, the implementer's folder, the worktree root |
 | `task` | The original task |
 | `status` | `open`, `applied` or `discarded` |
@@ -60,14 +72,16 @@ repository's hooks do not run on its behalf.
 | `reviewStopped` | `true` when the reviewer stopped at its turn limit; cleared by the next finished review |
 | `applied` | Files written, once applied |
 | `knowledgeUpdates` | How many knowledge-graph page records the apply made |
-| `inSubmodules` | `{ path, files }` per submodule the apply wrote into |
+| `inSubmodules` | `{ path, files }` per submodule the apply wrote into (`<repo>/<path>` in a multi-repo workspace) |
+| `inRepos` | In a multi-repo workspace: `{ path, files }` per repository the apply wrote into |
 
 An id must match `c` and 6 to 24 lowercase letters or digits; anything else is
 `No such change`, code `-32602`. Revising, reviewing, applying or discarding needs status `open`.
 
 ## Listing
 
-Changes are listed for the current repo's top level, newest first. The conversation history reads
+Changes are listed for the current repo's top level, or a multi-repo workspace's own folder,
+newest first. The conversation history reads
 every change in every repo to find the ones each conversation led to; see
 [session history](../dev-mode/session-history.md). Records made before `origin` existed have none.
 

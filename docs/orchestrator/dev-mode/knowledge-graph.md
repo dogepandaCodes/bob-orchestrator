@@ -17,7 +17,7 @@ comments, and a `master_doc_plan.md` at each graph's root.
 | Index | A link to `<folder>/overview.md` in the repo's `AGENTS.md`, in an `AGENTS.md` it names (such as `sc-dev-docs/AGENTS.md`), or in a submodule's `AGENTS.md`; links resolve from the file holding them |
 
 The scan skips dot folders, `node_modules`, `submodules`, `dist`, `build`, `coverage`, `vendor`
-and `target`. A root that another graph already reaches as a subfolder is shown only there.
+and `target`. A root another graph reaches is shown only there. [Multi-repo](../repositories/multi-repo.md): each repository alone.
 
 ## Docs in a submodule
 

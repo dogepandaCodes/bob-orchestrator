@@ -37,6 +37,9 @@ try {
 const INHERITED = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AGENT_SDK_[A-Z0-9_]*|CLAUDE_CODE_(?!USE_|MAX_|DISABLE_)[A-Z0-9_]*|ELECTRON_RUN_AS_NODE)$/;
 const ownEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !INHERITED.test(k)));
 
+/** The mouse report formats xterm.js takes, by mode: SGR (1006) and SGR in pixels (1016). Any other is the default. */
+const MOUSE_ENCODINGS = [1006, 1016];
+
 export const C = { reset: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[2m", cyan: "\x1b[36m", red: "\x1b[31m", hi: "\x1b[1;30;43m" };
 
 /**
@@ -119,11 +122,23 @@ export class Pane {
     this.term.parser.registerOscHandler(11, report(11));
     this.followsScheme = false;
     this.sendFocus = false;
+    this.mouseEncoding = null;
     const mode = (on) => (params) => {
       if (has(params, 2031)) this.followsScheme = on;
       if (has(params, 1004)) this.sendFocus = on;
+      // The mouse report format, as xterm sets it: the last one turned on wins; turning the current one off returns to the default.
+      for (const code of MOUSE_ENCODINGS) {
+        if (!has(params, code)) continue;
+        if (on) this.mouseEncoding = code;
+        else if (this.mouseEncoding === code) this.mouseEncoding = null;
+      }
       return false; // the copy keeps handling the other modes in the same sequence
     };
+    // A full reset (RIS) puts the format back to the default, as it does in the copy.
+    this.term.parser.registerEscHandler({ final: "c" }, () => {
+      this.mouseEncoding = null;
+      return false;
+    });
     this.term.parser.registerCsiHandler({ prefix: "?", final: "h" }, mode(true));
     this.term.parser.registerCsiHandler({ prefix: "?", final: "l" }, mode(false));
     this.term.parser.registerCsiHandler({ prefix: "?", intermediates: "$", final: "p" }, (params) => {
@@ -319,9 +334,16 @@ export class Pane {
     return lines.join("\n");
   }
 
-  /** The screen and scrollback as escape sequences, for a page that just connected. */
+  /**
+   * The screen and scrollback as escape sequences, for a page that just connected. The
+   * serializer restores mouse tracking but not the report format, so the format the program
+   * chose is added: without it a page that took a snapshot of Codex (any-motion tracking, SGR
+   * reports) sends old-style reports, which Codex misreads past column 95, so its wheel and
+   * drag selection stop working.
+   */
   snapshot() {
-    return this.serializer.serialize({ scrollback: 2000 });
+    const encoding = this.mouseEncoding ? `\x1b[?${this.mouseEncoding}h` : "";
+    return this.serializer.serialize({ scrollback: 2000 }) + encoding;
   }
 
   kill(signal = "SIGTERM") {

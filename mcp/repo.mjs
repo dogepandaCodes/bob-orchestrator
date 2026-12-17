@@ -3,7 +3,8 @@ import { join, relative, sep } from "node:path";
 import { isForbiddenPath } from "./redact.mjs";
 import { bobAvailable, runBob } from "./bob.mjs";
 import { ROLES, checkEvidence, installRoles, maxTurnsFlag, parseReport, renderReport, timeCap, turnCap } from "./roles.mjs";
-import { applyChange, changeHead, commitRound, createChange, diffChange, discardChange, openChange, repoTop, updateChange } from "./changes.mjs";
+import { applyChange, changeHead, changeSubmodules, commitRound, createChange, diffChange, discardChange, openChange, repoTop, strayFiles, updateChange } from "./changes.mjs";
+import { workspaceRepos } from "./multirepo.mjs";
 import { repoRoot } from "./workspace.mjs";
 import { rolesUseSkills } from "./settings.mjs";
 import { PanesGone, panesWorkspace, runInPane } from "./panes.mjs";
@@ -309,7 +310,8 @@ const BOB_TOOLS = new Set(["delegate", "implement_change", "review_change", "app
 const CHANGE_TOOLS = new Set(["implement_change", "review_change", "apply_change", "show_change"]);
 
 // Not cached: the repo can change at runtime, and so can whether it is under git.
-const repoIsGit = () => repoTop(repoRoot()) !== null;
+// A multi-repo workspace (a folder of git checkouts side by side) holds changes too.
+const repoIsGit = () => repoTop(repoRoot()) !== null || workspaceRepos(repoRoot()) !== null;
 
 /** Bob's tools only where Bob can answer, and changes and git only where git can hold them. */
 export function listTools() {
@@ -466,13 +468,19 @@ async function implementChange(args, signal) {
   } catch {
     // no graph
   }
-  const knowledge = roots.length ? `\n\n${implementerKnowledgeNote(roots, (change.subs ?? []).map((s) => s.path), used)}` : "";
+  const knowledge = roots.length ? `\n\n${implementerKnowledgeNote(roots, changeSubmodules(change), used)}` : "";
+  // A multi-repo workspace: the repositories side by side, each its own git repository.
+  const names = (change.repos ?? []).map((r) => r.path);
+  const copy = names.length
+    ? `This workspace is an isolated copy of the user's workspace: ${names.length} git repositories side by side (${names.join(", ")}), each in its own folder. ` +
+      "Make the change here, in whichever of them it needs; only files inside those folders are part of it. It is reviewed before it reaches the user's files."
+    : "This workspace is an isolated copy of the user's repository. Make the change here; it is reviewed before it reaches the user's files.";
   const stopped = revising && change.rounds.at(-1)?.stopped;
   const prompt = stopped
     ? `You reached your turn limit before finishing. Continue the same task in the same workspace from where you stopped; your earlier edits are still there.\n\n${task}`
     : revising
     ? `Feedback on your change, round ${round}. Address it in the same workspace:\n\n${task}${roots.length ? "\n\nKeep the knowledge graph's pages in step with your edits." : ""}`
-    : `Task:\n${task}\n\nThis workspace is an isolated copy of the user's repository. Make the change here; it is reviewed before it reaches the user's files.${knowledge}`;
+    : `Task:\n${task}\n\n${copy}${knowledge}`;
   let res;
   try {
     res = await runRole("implementer", { prompt, workspace: change.workspace, resume: change.implementerTask, signal, readOutside: grants });
@@ -496,10 +504,12 @@ async function implementChange(args, signal) {
 
   const coverage = coverageText(safeCoverage(change, diff));
   const shown = leadDiff(diff, change.id);
+  const stray = strayNote(change);
   const text = [
     renderReport("implementer", res.report, { change_id: change.id, round }),
     ...(coverage ? [coverage] : []),
     changedFiles(diff, "Changed against the user's working state, as git records it"),
+    ...(stray ? [stray] : []),
     ...(shown ? [shown] : []),
     diff.patch.trim()
       ? `Next: review_change with change_id ${change.id}. The user's files are untouched until the reviewer approves it and you apply it with apply_change.`
@@ -518,6 +528,20 @@ async function implementChange(args, signal) {
       deletions: diff.deletions,
     },
   };
+}
+
+/** What a change's workspace is a copy of, for the reviewer. */
+const copyOf = (change) =>
+  change.repos
+    ? `an isolated copy of the user's workspace, its git repositories side by side: ${change.repos.map((r) => r.path).join(", ")}`
+    : "an isolated copy of the repository";
+
+/** Files a multi-repo change's Implementer left outside every repository, which no apply carries: a line saying so, or "". */
+function strayNote(change) {
+  const stray = strayFiles(change);
+  if (!stray.length) return "";
+  const names = change.repos.map((r) => `${r.path}/`).join(", ");
+  return `Not part of the change: ${stray.slice(0, 10).join(", ")}${stray.length > 10 ? ` and ${stray.length - 10} more` : ""}, left outside the repositories' folders (${names}). Only files inside one of them are applied; if they matter, ask the Implementer to put them in a repository.`;
 }
 
 /** An implementer round that ran out of turns: its edits committed, its agent kept for the next round. */
@@ -582,7 +606,7 @@ async function reviewChange(args, signal) {
     ? `The Implementer revised the change (round ${round})` +
       (feedback ? ` in response to this feedback from the orchestrator:\n\n${feedback}\n\n` : ". ") +
       `Review the whole change again, and check that each of your earlier issues was addressed. The updated diff, already applied in this workspace:\n\n${body}${focus}${docs}`
-    : `The task the change was made for:\n${change.task}\n\nThe diff, already applied in this workspace (an isolated copy of the repository):\n\n${body}${focus}${docs}`;
+    : `The task the change was made for:\n${change.task}\n\nThe diff, already applied in this workspace (${copyOf(change)}):\n\n${body}${focus}${docs}`;
 
   // The version under review, so an approval covers exactly this and nothing after.
   const head = await changeHead(change);
@@ -717,6 +741,12 @@ async function applyApproved(args) {
         : "") +
       (applied.knowledgeUpdates
         ? ` ${applied.knowledgeUpdates} knowledge-graph page(s) it updated are highlighted in the knowledge graph until the user approves them.`
+        : "") +
+      (applied.inRepos ?? [])
+        .map((r) => ` Its ${r.files.length} edit(s) under ${r.path}/ are in the user's checkout of the ${r.path} repository.`)
+        .join("") +
+      (applied.inRepos?.length
+        ? ` Each repository is committed on its own: when the user asks, use the git tools with repository set to each one's folder name (${applied.inRepos.map((r) => `"${r.path}"`).join(", ")}): a branch, a commit, then a pull request in each.`
         : "") +
       (applied.inSubmodules ?? [])
         .map(

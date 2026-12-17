@@ -299,8 +299,9 @@ async function startOrchestrator({ resume = false, first = false, stored = null 
     if (!resume) {
       pane.print(
         `\n${C.hi} ★ ORCHESTRATOR · TEAM LEAD · ${cli.name} ${C.reset}  ${C.dim}${via}${C.reset}\n` +
-          `  ${C.dim}Plans the work and hands it to the Bob team below, in ${session.repo}. It has no file or shell tools of its own:\n` +
-          `  explorers read the code, the implementer changes it, the reviewer checks it. Ask here; type into any pane to steer an agent.${C.reset}\n\n`,
+          `  ${C.dim}Plans the work and hands it to the Bob team below, in ${session.repo}. Explorers read the code, the implementer\n` +
+          `  changes it, the reviewer checks it; its own shell runs setup commands, such as tools and GitHub access, without asking.\n` +
+          `  Ask here; type into any pane to steer an agent.${C.reset}\n\n`,
       );
     }
     const flags = session.cli === "opencode" ? await detectOpencode(CLIS.opencode.bin) : null;

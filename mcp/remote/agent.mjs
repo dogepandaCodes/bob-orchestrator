@@ -3,9 +3,9 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import http from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adoptShellEnv } from "../shellenv.mjs";
+import { adoptShellEnv, keyFromOtherShells, shellProfile } from "../shellenv.mjs";
 
 /**
  * The remote end of a connection over ssh (mcp/remote/connection.mjs). The app
@@ -37,6 +37,22 @@ if (!/^[a-f0-9]{8,32}$/.test(id)) {
 
 // ssh runs this from a non-interactive shell, which skips ~/.bashrc: nvm, Bob and BOB_API_KEY usually live there.
 await adoptShellEnv({ log: note });
+
+// Bob's key. Without it Bob waits for a browser sign-in, which can't finish on a host with no
+// browser, so a key exported only in another shell's profile (~/.zshrc on a bash host, say) is
+// taken from there, and the app is told whether there is one and where it came from.
+const loginShell = basename(process.env.SHELL || "") || "sh";
+let keyFrom = process.env.BOB_API_KEY ? loginShell : null;
+if (!keyFrom) {
+  const found = await keyFromOtherShells({ log: (line) => note(`[remote] ${line}`) });
+  if (found) {
+    process.env.BOB_API_KEY = found.key;
+    keyFrom = found.shell;
+  } else note(`[remote] BOB_API_KEY is not exported in ${shellProfile(loginShell)} (the login shell is ${loginShell}): Bob can't sign in here`);
+}
+say("bobKey", { set: Boolean(keyFrom), shell: loginShell, from: keyFrom });
+// The bridge, the terminal host and Bob's panes inherit this: they run on a remote host.
+process.env.ORCHESTRATOR_REMOTE = "1";
 
 const HOME = process.env.ORCHESTRATOR_HOME || join(homedir(), ".orchestrator");
 

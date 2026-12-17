@@ -32,7 +32,9 @@ One block of rules for every orchestrator model:
   succeeds, and each graph page it updated is highlighted for the user. A change that no longer
   applies cleanly is reported to the user, who can merge it by hand from the app.
 - Teammates read only inside the repository or worktree; anything else on the machine they need
-  (an installed package, another checkout) goes in that call's `read_outside`.
+  (an installed package, another checkout) goes in that call's `read_outside`. A
+  [multi-repo workspace](../repositories/multi-repo.md)'s paths start with a repository's folder,
+  a change may span several, and each git tool takes `repository` per repository.
 - A teammate that reaches its turn limit keeps its work and is continued, not restarted: the
   same `change_id` for the implementer or reviewer, or `follow_up` for `delegate`.
 - Answers cite `file:line`; a citation the server marked as not holding up is not evidence.
@@ -58,9 +60,15 @@ Dev mode adds a longer brief to the orchestrator CLI's own system prompt, naming
 - A git section: `git_status` freely; commit, branch, pull, push or a pull request only when the
   user asks, never as a step of its own; a push or pull request waits for the user's Allow in the
   app; the default branch only when named. Applied changes stay uncommitted until the user asks.
-- Its only tools are the team's and those git tools, by design: it must not ask the user to do the
-  work, must not paste code for the user, and says so if `implement_change` is missing (not a git repo).
-- Plain conversation is answered directly.
+- It has no file or editing tools, by design: it must not use its shell to read the code or change
+  the repo's files, must not ask the user to do the work, must not paste code for the user, runs
+  git through the git tools only, and says so if `implement_change` is missing (not a git repo
+  nor a folder of them). Plain conversation is answered directly. In a multi-repo workspace, a
+  paragraph names the repositories and says how paths, changes and the git tools work there.
+- A shell section: its shell is for the machine (tools, project setup, builds or tests asked for,
+  git and GitHub access), runs unapproved, so it says what each command does first, asks before
+  one that deletes, overwrites or can't be undone (`rm`, forced git, `sudo`), hands typed-input
+  commands such as `gh auth login` to the user, and never prints or sends a secret.
 
 `leadBrief` rewrites each team tool name to the name the CLI shows its model, such as
 `mcp__orchestrator-bob__delegate` for Claude Code, so the brief never names a tool the model
@@ -74,9 +82,8 @@ How each CLI receives it, and which of its own tools are removed, is in
 For a repository with a knowledge graph, the first round's prompt to the implementer adds
 `implementerKnowledgeNote`:
 
-- Update the pages that describe the code you change, in the same change.
-- Use the chunk table in `master_doc_plan.md` to find the folder, and that folder's `overview.md`
-  to find the page.
+- Update the pages describing the code you change, in the same change, found through the chunk
+  table in `master_doc_plan.md` and the folder's `overview.md`.
 - Follow the page format: three header comments, ASCII only, at most 100 lines, a `## See Also`
   section, and a new page listed in its folder's `overview.md`.
 - Leave an unrelated wrong page alone and mention it in `open_questions`.

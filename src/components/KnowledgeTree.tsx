@@ -94,6 +94,11 @@ function Row({
           >
             <Chevron open={open} />
             <span className="truncate font-medium">{node.title}</span>
+            {depth === 0 && node.repo && (
+              <span className="shrink-0 mono rounded px-1 text-[9.5px] truncate max-w-[45%]" style={{ color: "var(--muted)", background: "var(--surface)" }} title={`In the ${node.repo} repository`}>
+                {node.repo}
+              </span>
+            )}
             {depth === 0 && used && (
               <span className="shrink-0 rounded px-1 text-[9.5px] font-semibold tracking-wide" style={{ color: "var(--muted)", border: "0.5px solid var(--border)" }}>
                 USES
@@ -455,7 +460,15 @@ export default function KnowledgeTree({
           <p className="px-2 text-[12px]" style={{ color: "var(--muted)" }}>{loading ? "Reading the repo…" : ""}</p>
         ) : data.graphs.length === 0 ? (
           notes.length ? null : <p className="px-2 text-[12px] leading-relaxed" style={{ color: "var(--muted)" }}>
-            No knowledge graph in {repoName}. Dev mode looks for a docs folder holding <span className="mono">overview.md</span> and{" "}
+            {data.repos?.length ? (
+              <>
+                No knowledge graph in {data.repos.length === 1 ? data.repos[0] : `${data.repos.slice(0, -1).join(", ")} or ${data.repos.at(-1)}`}. This folder holds{" "}
+                {data.repos.length} {data.repos.length === 1 ? "repository" : "repositories"}, and each is searched as if it were opened alone:{" "}
+              </>
+            ) : (
+              <>No knowledge graph in {repoName}. </>
+            )}
+            Dev mode looks for a docs folder holding <span className="mono">overview.md</span> and{" "}
             <span className="mono">master_doc_plan.md</span>, or one that the repo's <span className="mono">AGENTS.md</span>, or an{" "}
             <span className="mono">AGENTS.md</span> it names, links to.
           </p>

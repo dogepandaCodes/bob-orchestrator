@@ -4,7 +4,7 @@ import { homedir, platform } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { repoTop } from "./changes.mjs";
+import { childRepos, repoTop } from "./multirepo.mjs";
 import { stateFile } from "./statefile.mjs";
 
 /**
@@ -93,13 +93,24 @@ const display = (path) => (path === HOME || path.startsWith(HOME + sep) ? `~${pa
 
 /* ------------------------------------------------------------------ state */
 
-const describe = (path) => ({
-  path,
-  display: display(path),
-  name: basename(path),
-  exists: existsSync(path),
-  git: existsSync(path) && repoTop(path) !== null,
-});
+/**
+ * A folder as the page shows it. `git`: changes and the git tools work there,
+ * as it is inside a git repository or is a multi-repo workspace (multirepo.mjs),
+ * whose repositories `repos` names.
+ */
+function describe(path) {
+  const exists = existsSync(path);
+  const inside = exists && repoTop(path) !== null;
+  const repos = exists && !inside ? childRepos(path).map((r) => r.name) : [];
+  return {
+    path,
+    display: display(path),
+    name: basename(path),
+    exists,
+    git: inside || repos.length > 0,
+    ...(repos.length ? { repos } : {}),
+  };
+}
 
 /** The current repository and the recent ones, newest first. */
 export function listRepos() {
@@ -127,9 +138,10 @@ const MAX_LISTED = 500;
 /**
  * A folder's subfolders, for choosing one in the page where no folder dialog
  * can open: on a remote host (mcp/remote/). Hidden folders and the ones Bob
- * never works in are left out; each says whether it is a git checkout. With no
- * path: the current repository's parent, or the home folder.
- * → { path, display, parent, home, folders: [{ name, path, git }], more }
+ * never works in are left out; each says whether it is a git checkout, and how
+ * many checkouts a folder that isn't one holds (a multi-repo workspace). With
+ * no path: the current repository's parent, or the home folder.
+ * → { path, display, parent, home, folders: [{ name, path, git, repos? }], more }
  */
 export function listFolder(input) {
   let raw = String(input ?? "").trim();
@@ -167,7 +179,10 @@ export function listFolder(input) {
       }
     }
     if (!dir || NEVER.includes(full)) continue;
-    folders.push({ name: entry.name, path: full, git: existsSync(join(full, ".git")) });
+    const git = existsSync(join(full, ".git"));
+    // A folder of checkouts side by side opens as a multi-repo workspace: say how many it holds.
+    const repos = git ? 0 : childRepos(full).length;
+    folders.push({ name: entry.name, path: full, git, ...(repos ? { repos } : {}) });
   }
   folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
   const parent = dirname(path);

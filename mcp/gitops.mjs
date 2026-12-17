@@ -3,7 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { askUser } from "./approvals.mjs";
-import { repoTop } from "./changes.mjs";
+import { findRepo, repoTop, workspaceRepos } from "./multirepo.mjs";
 import { isForbiddenPath } from "./redact.mjs";
 import { repoRoot } from "./workspace.mjs";
 
@@ -30,6 +30,12 @@ import { repoRoot } from "./workspace.mjs";
  * remote and pull requests. A commit in the outer repository leaves a
  * submodule's pointer out unless it is named in `files`, so docs committed
  * on a branch of the docs repository don't get pinned by accident.
+ *
+ * In a multi-repo workspace (multirepo.mjs), a folder of git checkouts side by
+ * side, `repository` names one of them by folder name (lsfcli), or a
+ * submodule of one (lsfcli/sc-dev-docs), and every tool but git_status needs
+ * it: each repository has its own branch, commits and pull requests.
+ * git_status without it reports on each repository in turn.
  */
 
 const GH = () => process.env.ORCHESTRATOR_GH || "gh";
@@ -76,9 +82,12 @@ function run(cmd, args, { cwd, input, timeout = 30_000, signal } = {}) {
   });
 }
 
-// The folder a tool call works in: the chosen one, or a submodule named by `repository`.
+// The folder a tool call works in: the chosen one, or the repository named by `repository`,
+// as { dir, kind: "submodule" | "repo" }; a "repo" is one of a multi-repo workspace's.
 const scope = new AsyncLocalStorage();
-const here = () => scope.getStore() ?? repoRoot();
+const here = () => scope.getStore()?.dir ?? repoRoot();
+// How `repository` names a submodule of the repository in scope: under that repository's folder in a multi-repo workspace.
+const repoPrefix = () => (scope.getStore()?.kind === "repo" ? `${scope.getStore().name}/` : "");
 
 const git = (args, opts = {}) => run("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], { cwd: here(), ...opts });
 
@@ -93,18 +102,35 @@ function submodulePaths(top) {
   return [...text.matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm)].map((m) => m[1]).filter((p) => !isAbsolute(p) && !p.split("/").includes(".."));
 }
 
-/** The folder `repository` names: a checked-out submodule of the chosen repository. */
-function submoduleFolder(name) {
-  const top = repoTop(repoRoot());
-  if (!top) throw refuse(`${repoRoot()} isn't in a git repository.`);
-  const want = String(name).trim().replace(/^\.\/+/, "").replace(/\/+$/, "");
+const clean = (name) => String(name).trim().replace(/^\.\/+/, "").replace(/\/+$/, "");
+
+/** A checked-out submodule `want` (its path) of the repository at `top`. */
+function submoduleIn(top, want, label = top) {
   const paths = submodulePaths(top);
   if (!paths.includes(want)) {
-    throw refuse(`${want} isn't a submodule of ${top}.${paths.length ? ` Its submodules: ${paths.join(", ")}.` : " It has none."}`);
+    throw refuse(`${want} isn't a submodule of ${label}.${paths.length ? ` Its submodules: ${paths.join(", ")}.` : " It has none."}`);
   }
   const abs = resolve(top, want);
   if (!existsSync(join(abs, ".git"))) throw refuse(`The ${want} submodule isn't checked out. It is fetched with git submodule update --init ${want}.`);
   return abs;
+}
+
+/**
+ * The folder `repository` names → { dir, kind }: a checked-out submodule of the
+ * chosen repository; in a multi-repo workspace, one of its repositories by
+ * folder name, or a submodule of one as <repository>/<submodule path>.
+ */
+function namedFolder(name) {
+  const want = clean(name);
+  const top = repoTop(repoRoot());
+  if (top) return { dir: submoduleIn(top, want), kind: "submodule" };
+  const repos = workspaceRepos(repoRoot());
+  if (!repos) throw refuse(`${repoRoot()} isn't in a git repository.`);
+  const [first, ...rest] = want.split("/");
+  const repo = findRepo(repos, first);
+  if (!repo) throw refuse(`${want} isn't one of this workspace's repositories: ${repos.map((r) => r.name).join(", ")}.`);
+  if (!rest.length) return { dir: repo.path, kind: "repo", name: repo.name };
+  return { dir: submoduleIn(repo.path, rest.join("/"), repo.name), kind: "submodule" };
 }
 
 /** git's output, or an error with git's own reason. */
@@ -276,6 +302,12 @@ async function push(s, plan, signal) {
 /* ------------------------------------------------------------------ tools */
 
 const ONLY_WHEN_ASKED = "Only when the user asked for it in this conversation; never as a step of your own.";
+const REPOSITORY = {
+  type: "string",
+  description:
+    "Optional: a submodule's path, such as the shared docs repository holding the knowledge graph, to work in that repository instead. " +
+    "In a workspace of several repositories side by side, which one: its folder name (lsfcli), or a submodule of it (lsfcli/sc-dev-docs); every tool but git_status needs it there.",
+};
 
 export const GIT_TOOLS = [
   {
@@ -284,10 +316,11 @@ export const GIT_TOOLS = [
     description:
       "The repository's git state: the branch and how it stands against its upstream, the uncommitted files in the project folder, the remotes, the default branch, the latest commits, and whether pull requests can be opened directly. Read-only and instant. " +
       "Use it before committing, pushing or opening a pull request, and to answer the user's questions about the branch. Pass diff: true for the uncommitted diff itself. " +
-      "Every git tool takes repository, a submodule's path, to work in that repository instead: knowledge-graph pages in a shared docs submodule are committed, pushed and proposed there, on a branch of the docs repository, with a pull request to it.",
+      "Every git tool takes repository, a submodule's path, to work in that repository instead: knowledge-graph pages in a shared docs submodule are committed, pushed and proposed there, on a branch of the docs repository, with a pull request to it. " +
+      "In a workspace that holds several repositories side by side, git_status without repository reports on each of them, and the other git tools need repository to say which one.",
     inputSchema: {
       type: "object",
-      properties: { diff: { type: "boolean", description: "Optional: also the diff of the uncommitted changes against HEAD" }, repository: { type: "string", description: "Optional: a submodule's path, such as the shared docs repository holding the knowledge graph, to work in that repository instead" } },
+      properties: { diff: { type: "boolean", description: "Optional: also the diff of the uncommitted changes against HEAD" }, repository: REPOSITORY },
       additionalProperties: false,
     },
   },
@@ -302,7 +335,7 @@ export const GIT_TOOLS = [
       properties: {
         message: { type: "string", description: "The commit message" },
         files: { type: "array", items: { type: "string" }, description: "Optional: only these paths, relative to the project folder" },
-        repository: { type: "string", description: "Optional: a submodule's path, such as the shared docs repository holding the knowledge graph, to work in that repository instead" },
+        repository: REPOSITORY,
       },
       required: ["message"],
       additionalProperties: false,
@@ -316,7 +349,7 @@ export const GIT_TOOLS = [
       "A pull request from the default branch needs one: name it after the work, such as fix/negative-amounts.",
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string", description: "The branch name" }, repository: { type: "string", description: "Optional: a submodule's path, such as the shared docs repository holding the knowledge graph, to work in that repository instead" } },
+      properties: { name: { type: "string", description: "The branch name" }, repository: REPOSITORY },
       required: ["name"],
       additionalProperties: false,
     },
@@ -329,7 +362,7 @@ export const GIT_TOOLS = [
       'By default only a fast-forward: if the branch and its upstream have both moved, nothing changes and the result says so; ask the user whether to rebase or merge, and call again with strategy "rebase" or "merge". A conflict is backed out, leaving the branch as it was, and the conflicting files are named.',
     inputSchema: {
       type: "object",
-      properties: { strategy: { type: "string", enum: ["ff-only", "rebase", "merge"], description: 'Optional: "ff-only" (default), "rebase" or "merge"' }, repository: { type: "string", description: "Optional: a submodule's path, such as the shared docs repository holding the knowledge graph, to work in that repository instead" } },
+      properties: { strategy: { type: "string", enum: ["ff-only", "rebase", "merge"], description: 'Optional: "ff-only" (default), "rebase" or "merge"' }, repository: REPOSITORY },
       additionalProperties: false,
     },
   },
@@ -342,7 +375,7 @@ export const GIT_TOOLS = [
       "Pushing to the repository's default branch is refused unless to_default_branch is true, which you set only when the user named that branch.",
     inputSchema: {
       type: "object",
-      properties: { to_default_branch: { type: "boolean", description: "Optional: the user asked to push to the default branch itself" }, repository: { type: "string", description: "Optional: a submodule's path, such as the shared docs repository holding the knowledge graph, to work in that repository instead" } },
+      properties: { to_default_branch: { type: "boolean", description: "Optional: the user asked to push to the default branch itself" }, repository: REPOSITORY },
       additionalProperties: false,
     },
   },
@@ -361,7 +394,7 @@ export const GIT_TOOLS = [
         body: { type: "string", description: "Its description, in Markdown" },
         base: { type: "string", description: "Optional: the branch to merge into; default: the repository's default branch" },
         draft: { type: "boolean", description: "Optional: open it as a draft" },
-        repository: { type: "string", description: "Optional: a submodule's path, such as the shared docs repository holding the knowledge graph, to work in that repository instead" },
+        repository: REPOSITORY,
       },
       required: ["title", "body"],
       additionalProperties: false,
@@ -375,8 +408,10 @@ const META = { source: "git" };
 
 async function gitStatus(args, signal) {
   const s = await state(signal);
-  const inSub = scope.getStore() !== undefined;
-  const lines = [`Repository: ${s.top}${inSub ? " (a submodule of the chosen repository)" : s.sub ? ` (project folder ${s.sub})` : ""}`, `Branch: ${describeBranch(s)}`];
+  const kind = scope.getStore()?.kind;
+  const inSub = kind === "submodule";
+  const where = inSub ? " (a submodule of the chosen repository)" : kind === "repo" ? " (one of the workspace's repositories)" : s.sub ? ` (project folder ${s.sub})` : "";
+  const lines = [`Repository: ${s.top}${where}`, `Branch: ${describeBranch(s)}`];
   if (s.inProgress) lines.push(`In progress: ${s.inProgress} (a merge, rebase or cherry-pick isn't finished; the user settles it)`);
   lines.push(`Default branch: ${s.defaultBranch ?? "unknown"}`);
   if (inSub && s.remote && s.defaultBranch) {
@@ -406,7 +441,7 @@ async function gitStatus(args, signal) {
   if (!inSub && s.submodules.length) {
     const changed = new Set(s.files.map((f) => f.path));
     lines.push(
-      `Submodules (separate repositories; pass repository to work in one): ${s.submodules
+      `Submodules (separate repositories; pass repository${repoPrefix() ? ` as ${repoPrefix()}<path>` : ""} to work in one): ${s.submodules
         .map((p) => `${p}${existsSync(join(s.top, p, ".git")) ? (changed.has(p) ? " (has changes or new commits)" : "") : " (not checked out)"}`)
         .join(", ")}`,
     );
@@ -451,7 +486,7 @@ async function gitCommit(args, signal) {
   const leftNote =
     (leftOut.length ? `\nLeft out, as they look like credentials: ${leftOut.join(", ")}. Name one in files to commit it anyway.` : "") +
     (pointers.length
-      ? `\nLeft out: the ${pointers.join(", ")} submodule pointer(s). Edits inside a submodule are committed there, with repository: "${pointers[0]}"; name the path in files to commit the pointer itself.`
+      ? `\nLeft out: the ${pointers.join(", ")} submodule pointer(s). Edits inside a submodule are committed there, with repository: "${repoPrefix()}${pointers[0]}"; name the path in files to commit the pointer itself.`
       : "");
   if (!staged) return { text: `${files.length ? `Nothing to commit in ${files.join(", ")}.` : "Nothing to commit in the project folder."}${leftNote}`, meta: META };
   const r = await git(["commit", "-F", "-", "--", ...spec], { input: `${message}\n`, timeout: 2 * 60_000, signal });
@@ -614,11 +649,29 @@ async function createPullRequest(args, signal) {
   };
 }
 
-/** Runs a git tool, in the submodule `args.repository` names if any. → { text, meta } */
+/**
+ * Runs a git tool, in the repository `args.repository` names if any (see
+ * namedFolder). In a multi-repo workspace without one: git_status on each of
+ * its repositories, any other tool refused. → { text, meta }
+ */
 export async function runGitTool(name, args = {}, signal) {
-  const repository = typeof args.repository === "string" ? args.repository.trim() : "";
-  if (!repository) return dispatch(name, args, signal);
-  const folder = submoduleFolder(repository);
+  const repository = typeof args.repository === "string" ? clean(args.repository) : "";
+  if (!repository) {
+    const repos = repoTop(repoRoot()) ? null : workspaceRepos(repoRoot());
+    if (!repos) return dispatch(name, args, signal);
+    const list = repos.map((r) => r.name).join(", ");
+    if (name !== "git_status") {
+      throw refuse(`This workspace holds several repositories side by side (${list}), each with its own branch and commits: pass repository with the one to work in.`);
+    }
+    const each = [];
+    for (const r of repos) {
+      const res = await scope.run({ dir: r.path, kind: "repo", name: r.name }, () => gitStatus(args, signal)).catch((e) => ({ text: `Repository: ${r.path}\n${e.message}` }));
+      each.push(`## ${r.name}\n${res.text}`);
+    }
+    const head = `This workspace holds ${repos.length} git repositories side by side: ${list}. Each has its own branch, commits and remote: pass repository (its folder name) to the other git tools.`;
+    return { text: [head, ...each].join("\n\n"), meta: { ...META, repositories: repos.length } };
+  }
+  const folder = namedFolder(repository);
   return scope.run(folder, async () => {
     const res = await dispatch(name, args, signal);
     return { ...res, meta: { ...res.meta, repository } };

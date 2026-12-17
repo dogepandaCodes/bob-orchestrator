@@ -31,7 +31,7 @@ export const SOCK = process.platform === "win32" ? pipeName(HOME) : join(HOME, "
 export function codeVersion() {
   const h = createHash("sha1");
   const files = [...readdirSync(HERE).filter((f) => f.endsWith(".mjs")).map((f) => join(HERE, f))];
-  for (const f of ["bob.mjs", "bobstore.mjs", "devsessions.mjs", "node.mjs", "outside.mjs", "playbook.mjs", "progress.mjs", "roles.mjs", "settings.mjs"]) files.push(join(HERE, "..", f));
+  for (const f of ["bob.mjs", "bobstore.mjs", "devsessions.mjs", "multirepo.mjs", "node.mjs", "outside.mjs", "playbook.mjs", "progress.mjs", "roles.mjs", "settings.mjs"]) files.push(join(HERE, "..", f));
   for (const f of files.sort()) {
     try {
       h.update(readFileSync(f));

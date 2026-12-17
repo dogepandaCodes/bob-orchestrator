@@ -6,7 +6,8 @@ interface Listing {
   display: string;
   parent: string | null;
   home: string;
-  folders: { name: string; path: string; git: boolean }[];
+  /** repos: how many git checkouts a folder that isn't one holds (a multi-repo workspace). */
+  folders: { name: string; path: string; git: boolean; repos?: number }[];
   more: number;
 }
 
@@ -124,6 +125,15 @@ export function FolderBrowser({ host, onPick, onClose }: { host: string; onPick:
               {f.git && (
                 <span className="text-[10.5px] rounded px-1.5 py-px" style={{ background: "color-mix(in srgb, var(--accent) 14%, transparent)", color: "var(--accent)" }}>
                   git
+                </span>
+              )}
+              {!f.git && (f.repos ?? 0) > 0 && (
+                <span
+                  className="text-[10.5px] rounded px-1.5 py-px"
+                  style={{ background: "color-mix(in srgb, var(--accent) 14%, transparent)", color: "var(--accent)" }}
+                  title="A folder of git checkouts, worked on side by side"
+                >
+                  {f.repos} repos
                 </span>
               )}
             </button>

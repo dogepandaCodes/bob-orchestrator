@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -292,22 +292,87 @@ export const usableModels = (cli, gateway, key) => scanModels(cli, gateway, key)
  * unchecked reaches an argument.
  */
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+// Codex's levels come from its own catalog (codexLevels); this is the fallback when that can't be read.
 const CODEX_ICA_EFFORTS = ["low", "medium", "high"];
 
 /**
  * The levels a model on ICA's gateway takes, or with no `model` the CLI's
  * general set (what the launcher offers before a model is chosen). Claude Code:
- * all of them, none for Haiku. Codex: the GPT-5, GPT-6 and o-series models.
- * OpenCode: none.
+ * all of them, none for Haiku. Codex: the levels its built-in catalog lists for
+ * the model (`codex debug models --bundled`, see codexLevels); with no model,
+ * every level its listed models take. A model the catalog doesn't name, or a
+ * Codex without the command, falls back to low/medium/high for the GPT-5,
+ * GPT-6 and o-series models. OpenCode: none.
  */
-export function icaEfforts(cli, model) {
+export function icaEfforts(cli, model, catalog = codexLevels()) {
   if (cli === "claude") return model && /haiku/i.test(model) ? [] : [...CLAUDE_EFFORTS];
-  if (cli === "codex") return !model || /(^|[/._-])(gpt-[56]|o\d)/i.test(model) ? [...CODEX_ICA_EFFORTS] : [];
-  return [];
+  if (cli !== "codex") return [];
+  if (!model && catalog.all.length) return [...catalog.all];
+  const known = model && (catalog.models.get(String(model).toLowerCase()) ?? catalog.models.get(String(model).toLowerCase().split("/").at(-1)));
+  if (known) return [...known.efforts];
+  return !model || /(^|[/._-])(gpt-[56]|o\d)/i.test(model) ? [...CODEX_ICA_EFFORTS] : [];
 }
 
 /** Ids and levels read from another program's file reach an argument, so they must look like ids. */
 const SAFE_ID = /^[\w.:/-]{1,100}$/;
+
+/** A catalog entry's levels, as Codex lists them: the ones that look like ids, once each. */
+const catalogLevels = (m) => [...new Set((Array.isArray(m?.supported_reasoning_levels) ? m.supported_reasoning_levels : []).map((l) => l?.effort).filter((e) => typeof e === "string" && SAFE_ID.test(e)))];
+
+/**
+ * Codex's model catalog JSON (`codex debug models`, or its models_cache.json)
+ * read for effort levels: `models` maps each slug, lower-cased, to
+ * { efforts, defaultEffort? }, hidden models too (ICA may serve one); `all`
+ * is every level the listed models take, in the order Codex gives them.
+ */
+export function codexLevelsFrom(text) {
+  const models = new Map();
+  const all = [];
+  try {
+    const list = JSON.parse(text)?.models;
+    for (const m of Array.isArray(list) ? list : []) {
+      if (typeof m?.slug !== "string" || !SAFE_ID.test(m.slug) || models.has(m.slug.toLowerCase())) continue;
+      const efforts = catalogLevels(m);
+      const defaultEffort = efforts.includes(m.default_reasoning_level) ? m.default_reasoning_level : undefined;
+      models.set(m.slug.toLowerCase(), { efforts, ...(defaultEffort ? { defaultEffort } : {}) });
+      if (m.visibility === "list") for (const e of efforts) if (!all.includes(e)) all.push(e);
+    }
+  } catch {
+    // Not JSON, or not in the shape this expects: nothing is known.
+  }
+  return { models, all };
+}
+
+const NO_LEVELS = { models: new Map(), all: [] };
+let codexLevelsCache = null;
+
+/**
+ * The installed Codex's own effort levels per model, from the catalog built into
+ * it (`codex debug models --bundled`: offline, no sign-in, well under a second).
+ * Read once per Codex binary, again after it is updated; nothing known when
+ * Codex isn't installed or has no such command.
+ */
+export function codexLevels(run = (file, args, options) => execFileSync(file, args, options)) {
+  const bin = which("codex");
+  if (!bin) return NO_LEVELS;
+  let stamp;
+  try {
+    stamp = `${realpathSync(bin)}:${statSync(realpathSync(bin)).mtimeMs}`;
+  } catch {
+    stamp = bin;
+  }
+  if (codexLevelsCache?.stamp === stamp) return codexLevelsCache.levels;
+  let levels = NO_LEVELS;
+  try {
+    const call = command("codex", ["debug", "models", "--bundled"]);
+    levels = codexLevelsFrom(String(run(call.file, call.args, { ...call.options, encoding: "utf8", timeout: 5_000, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] })));
+  } catch {
+    // An older Codex without the command, or it failed: the fallback levels are used.
+  }
+  // A failed read is kept too, so a broken Codex isn't run again on every lookup.
+  codexLevelsCache = { stamp, levels };
+  return levels;
+}
 
 /** Codex's own catalog for the signed-in account: the listed models in its models_cache.json. */
 function codexCatalog() {
@@ -322,8 +387,7 @@ function codexCatalog() {
       .flatMap((m) => {
         if (seen.has(m.slug)) return [];
         seen.add(m.slug);
-        const levels = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
-        const efforts = [...new Set(levels.map((l) => l?.effort).filter((e) => typeof e === "string" && SAFE_ID.test(e)))];
+        const efforts = catalogLevels(m);
         const defaultEffort = efforts.includes(m.default_reasoning_level) ? m.default_reasoning_level : undefined;
         const label = typeof m.display_name === "string" && m.display_name ? m.display_name : m.slug;
         return [{ id: m.slug, label, efforts, ...(defaultEffort ? { defaultEffort } : {}) }];
@@ -415,9 +479,9 @@ const TOOL_NAME = {
   opencode: (t) => `orchestrator-bob_${t}`,
 };
 
-/** The CLIs' own file, shell, web and sub-agent tools, turned off for the team lead. */
+/** The CLIs' own file, web and sub-agent tools, turned off for the team lead. Its shell stays (see invocation). */
 const OWN_TOOLS = {
-  opencode: ["bash", "edit", "write", "patch", "multiedit", "read", "grep", "glob", "list", "lsp", "task", "webfetch", "websearch", "codesearch"],
+  opencode: ["edit", "write", "patch", "multiedit", "read", "grep", "glob", "list", "lsp", "task", "webfetch", "websearch", "codesearch"],
 };
 
 const opencodeFlagsCache = new Map();
@@ -499,8 +563,12 @@ export async function detectOpencode(bin = "opencode", run = runOpencodeHelp) {
  * from detectOpencode; if omitted, neither flag is passed.
  *
  * Every CLI starts as the team lead: the brief in mcp/playbook.mjs is added to
- * its own system prompt, and its own file, shell and sub-agent tools are off,
- * so the team's tools are the only way it can get work done.
+ * its own system prompt, and its own file, web and sub-agent tools are off,
+ * so the team's tools are the only way it can read or change the code. It
+ * keeps its shell, for setting up the machine (tools, git and GitHub access),
+ * and its commands run without asking the user each time: the brief has it
+ * say what each does first, and ask in the conversation before one that
+ * deletes or overwrites.
  */
 export function invocation({ cli, repo, auth, server, dir, chat = { resume: false }, flags }) {
   const brief = leadBrief(repo, TOOL_NAME[cli]);
@@ -527,15 +595,18 @@ export function invocation({ cli, repo, auth, server, dir, chat = { resume: fals
       "-c", `${key}.startup_timeout_sec=30`,
       // The team's tools run without asking each time.
       "-c", `${key}.default_tools_approval_mode="approve"`,
-      // The team lead: told so, and without Codex's own shell, command and
-      // sub-agent tools. The read-only sandbox stops any write that remains.
+      // The team lead: told so, and without Codex's own sub-agent, computer
+      // and browser tools. Its shell stays and runs without asking (never),
+      // outside the sandbox: setting up the machine writes outside the repo
+      // and reaches the network, which the sandbox would refuse.
       "-c", `developer_instructions=${toml(brief)}`,
-      ...["shell_tool", "unified_exec", "multi_agent", "computer_use", "browser_use"].flatMap((f) => ["-c", `features.${f}=false`]),
+      ...["multi_agent", "computer_use", "browser_use"].flatMap((f) => ["-c", `features.${f}=false`]),
+      "-c", `approval_policy="never"`,
       // Codex's interactive UI adds a built-in MCP server whose tools start and
       // message other Codex tasks, which have every tool. Off too.
       "-c", `mcp_servers.codex_tui.command="true"`,
       "-c", "mcp_servers.codex_tui.enabled=false",
-      "-c", `sandbox_mode="read-only"`,
+      "-c", `sandbox_mode="danger-full-access"`,
     ];
     if (ica) {
       args.push(
@@ -580,10 +651,11 @@ export function invocation({ cli, repo, auth, server, dir, chat = { resume: fals
           mcp: {
             "orchestrator-bob": { type: "local", command: [server.command, ...server.args], environment: server.env, enabled: true, timeout: TOOL_TIMEOUT_S * 1000 },
           },
-          // The team lead: its brief, and none of OpenCode's own tools.
+          // The team lead: its brief, and none of OpenCode's own tools but its
+          // shell, whose commands run without asking.
           instructions: [lead],
           tools: Object.fromEntries(OWN_TOOLS.opencode.map((t) => [t, false])),
-          permission: { edit: "deny", bash: "deny", webfetch: "deny" },
+          permission: { edit: "deny", bash: "allow", webfetch: "deny" },
         },
         null,
         2,
@@ -640,11 +712,12 @@ export function invocation({ cli, repo, auth, server, dir, chat = { resume: fals
   args.push(
     // Only the team's MCP server, not the user's own or the repo's.
     "--mcp-config", file, "--strict-mcp-config",
-    // The Bob tools only read, or write inside a change's own worktree.
-    "--allowedTools", "mcp__orchestrator-bob",
-    // The team lead: none of Claude Code's own tools (files, shell, its own
-    // sub-agents), so the team's are the only way to get work done.
-    "--tools", "",
+    // The Bob tools only read, or write inside a change's own worktree; the
+    // shell runs without asking.
+    "--allowedTools", "mcp__orchestrator-bob", "Bash",
+    // The team lead: of Claude Code's own tools only its shell. No file tools
+    // or sub-agents: the team reads and changes the code.
+    "--tools", "Bash",
     "--append-system-prompt", brief,
   );
   if (own) args.push("--model", own);

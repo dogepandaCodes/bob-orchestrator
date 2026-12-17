@@ -26,6 +26,7 @@ touched. Plugin skills are listed but never written.
 | The Codex thread's rollout file (`rollout_path`) | Message text for a conversation's excerpt, context meter token count, and `/model` settings applied at turns | none |
 | `~/.codex/config.toml` | The model and reasoning effort, read on change and baselined at start, resume and switch; applying is gated on recent typing | `CODEX_HOME` |
 | `~/.codex/models_cache.json` (model ids, names, levels only) | The models and effort levels Codex offers with its own account | `CODEX_HOME` |
+| The installed Codex's built-in catalog (`codex debug models --bundled`; model ids and levels only) | The effort levels each Codex model takes with an ICA key, read again when the Codex binary changes | none |
 
 The role-mode plugin path and the skill folders always use the home folder; `BOB_HOME` changes
 only where the task databases are read.

@@ -4,7 +4,8 @@
 # Change Tools
 
 `implement_change`, `review_change` and `apply_change` are offered only when Bob is installed and
-the current repo is inside a git repository; `show_change` needs only the git repository. Both
+the current repo is inside a git repository or is a
+[multi-repo workspace](../repositories/multi-repo.md); `show_change` needs only the latter. Both
 conditions are checked on every `tools/list`.
 
 ## implement_change
@@ -28,6 +29,11 @@ conditions are checked on every `tools/list`.
    the reviewer reads every line (given the diff, cut at 60,000 characters), and the user sees
    the diff in the app. A whole diff also overran the team lead's tool-result limit; see
    [MCP protocol](../mcp-server/protocol.md).
+
+In a multi-repo workspace the first-round task says the workspace is a copy of the user's
+repositories side by side, named, and that only files inside them are part of the change; the
+result adds a line naming files left outside them, which no apply carries. The reviewer's first
+prompt names the repositories too.
 
 With a knowledge graph, the first-round task also tells the implementer to update the pages
 that describe the code it changes; see [changes, knowledge updates](../changes/knowledge-updates.md).

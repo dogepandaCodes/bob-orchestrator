@@ -37,6 +37,14 @@ and gives up on a stream silent for 120 seconds.
 | Page to host | `{ t: "in", id, d }` typing; `{ t: "size", id, cols, rows }`; `{ t: "snap", id }` |
 | Page to host | `{ t: "appearance", dark, panes }`: the page's terminal colours, on connect and on change |
 
+A snapshot is xterm's serialization of the pane, which restores the screen, the alternate buffer and
+the input modes, mouse tracking among them, but not the mouse report format. The pane follows the
+format the program sets (`?1006` SGR or `?1016` SGR in pixels, the last one turned on; turning it
+off or a full reset `ESC c` returns to the default) and adds it after the serialization. Codex turns
+on any-motion tracking with SGR reports in its alternate screen; without the format a page that took
+a snapshot sent old-style reports, which Codex misreads past column 95, so its wheel and drag
+selection stopped working.
+
 Frames are at most 4 MiB. Sizes are clamped to 20 to 500 columns and 5 to 300 rows; a `size` frame with a non-finite value is ignored. Each session's panes reuse the pane ids, so once a session has closed, its panes' late output, the output not yet sent, and the snapshots on their way to a page are dropped, and a snapshot held for one pane is not taken for another's with the same id.
 
 ## Colours

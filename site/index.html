@@ -412,8 +412,11 @@
           app. The first connect copies Orchestrator's server, about 300 KB, into <code>~/.orchestrator</code> on the host.</p>
         <p>On the remote machine, in your own ssh session, set up:</p>
         <ul class="plain-list">
-          <li><strong>Node.js 24 or newer</strong>, git, and <strong>Bob Shell</strong>, with <code>BOB_API_KEY</code> exported in its
-            shell profile (<code>~/.bashrc</code> or <code>~/.zshrc</code>). Run <code>bob chat</code> there once to accept the license.</li>
+          <li><strong>Node.js 24 or newer</strong>, git, and <strong>Bob Shell</strong>, with <code>BOB_API_KEY</code> exported in the
+            profile of the host's <em>login</em> shell, which may not be the one you use there: <code>echo $SHELL</code> shows it. Many
+            Linux hosts log in with bash, so the line goes in <code>~/.bashrc</code>; for zsh, <code>~/.zshrc</code>. Run
+            <code>bob chat</code> there once to accept the license. After connecting, the <strong>Bob key</strong> line in the
+            &lt;&gt; dialog says whether Orchestrator found the key.</li>
           <li>Install with npm there and get <code>E401</code> or <code>E403</code>? See <a href="#npm-registry">npm refuses to
             install</a> under Help.</li>
           <li>For dev mode on Linux, a compiler to build its terminals once: <code>sudo apt install build-essential python3</code> on Debian
@@ -439,6 +442,16 @@
             <code>bob --version</code> works in a new Terminal window, then quit Orchestrator with ⌘Q and open it again.</p>
           <p>On Windows, a program sees a new PATH or environment variable only once it is started again. Check that
             <code>bob --version</code> works in a new PowerShell window, then close Orchestrator and open it again.</p>
+        </details>
+
+        <details id="bob-sign-in">
+          <summary>On a remote machine, Bob's panes stay at “Complete sign-in in your browser…”</summary>
+          <p>Bob found no <code>BOB_API_KEY</code> on that machine, so it waits for a browser sign-in that can't finish there.
+            Orchestrator reads the key from the profile of the host's login shell (<code>echo $SHELL</code> there), and if that has
+            none, from zsh's or bash's. Add the key to the login shell's profile on the host, for bash:</p>
+          <div class="cmd"><code>echo 'export BOB_API_KEY="your-key"' &gt;&gt; ~/.bashrc</code></div>
+          <p>Then in Orchestrator turn dev mode off, disconnect and connect again, and turn dev mode back on. The key is read when you
+            connect.</p>
         </details>
 
         <details id="npm-registry">

@@ -1,8 +1,9 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { recordAppliedChange } from "./knowledge.mjs";
+import { repoTop, workspaceRepos } from "./multirepo.mjs";
 
 /**
  * Where the Implementer works: a git worktree per change, cut from the user's
@@ -20,6 +21,14 @@ import { recordAppliedChange } from "./knowledge.mjs";
  * submodules are otherwise empty folders. Its edits are committed, diffed and
  * applied in that repository, with paths shown from the outer repository's
  * root, and land in the user's checkout of the submodule.
+ *
+ * In a multi-repo workspace (multirepo.mjs: a folder of git checkouts side by
+ * side), ~/.orchestrator/worktrees/<id>/ is a plain folder holding a worktree
+ * of each repository under its folder name, each with its submodules as above,
+ * so the Implementer sees the layout the user has. Every repository's part of
+ * the change is committed, diffed and applied in that repository, with paths
+ * shown from the workspace (lsfcli/main.go). Files left outside the
+ * repositories' folders are no part of the change (strayFiles says which).
  *
  * State is on disk, not in memory, so every copy of this server — Claude
  * Code's and the web app's — sees the same changes.
@@ -44,16 +53,8 @@ function git(args, cwd, input, env) {
   });
 }
 
-/** The repository's top level, or null when `dir` is not inside one. */
-export function repoTop(dir) {
-  try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] })
-      .toString()
-      .trim();
-  } catch {
-    return null;
-  }
-}
+// Where a folder's git repositories are: the one it is in, or, in a multi-repo workspace, its subfolders'.
+export { repoTop };
 
 /* ------------------------------------------------------------------- record */
 
@@ -103,10 +104,21 @@ export function listAllChanges() {
     .sort((a, b) => String(b.created).localeCompare(String(a.created)));
 }
 
-/** The changes in one repo, newest first. */
+/** The folder a workspace's changes are kept under: its repository's top level, or a multi-repo workspace itself. */
+function changeRoot(dir) {
+  const top = repoTop(dir);
+  if (top) return top;
+  try {
+    return workspaceRepos(dir) ? realpathSync(dir) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The changes in one repo, or one multi-repo workspace, newest first. */
 export function listChanges(repo) {
-  const top = repoTop(repo);
-  return listAllChanges().filter((c) => c.repo === top);
+  const root = changeRoot(repo);
+  return root ? listAllChanges().filter((c) => c.repo === root) : [];
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -178,27 +190,49 @@ async function checkedOutSubmodules(top) {
  * each submodule worktree. `prefix` is the submodule's path, which its paths
  * are shown under; the outer repository's diff leaves submodule paths out.
  */
-const parts = (change) => [
-  { prefix: "", worktree: change.worktree, repo: change.repo, base: change.base, skip: (change.subs ?? []).map((s) => `:(exclude,top)${s.path}`) },
-  ...(change.subs ?? []).map((s) => ({ prefix: `${s.path}/`, worktree: s.worktree, repo: join(change.repo, s.path), base: s.base, skip: [] })),
+const repoParts = (r, prefix, repo) => [
+  { kind: prefix ? "repo" : "top", prefix, worktree: r.worktree, repo, base: r.base, skip: (r.subs ?? []).map((s) => `:(exclude,top)${s.path}`) },
+  ...(r.subs ?? []).map((s) => ({ kind: "submodule", prefix: `${prefix}${s.path}/`, worktree: s.worktree, repo: join(repo, s.path), base: s.base, skip: [] })),
 ];
+// In a multi-repo workspace, each repository and its submodules, under the repository's folder name.
+const parts = (change) =>
+  change.repos ? change.repos.flatMap((r) => repoParts(r, `${r.path}/`, join(change.repo, r.path))) : repoParts(change, "", change.repo);
+
+/** The submodules of a change's repositories, by their paths in the change: what applies to them lands in separate repositories. */
+export const changeSubmodules = (change) =>
+  change.repos ? change.repos.flatMap((r) => (r.subs ?? []).map((s) => `${r.path}/${s.path}`)) : (change.subs ?? []).map((s) => s.path);
+
+/**
+ * What the Implementer left in a multi-repo change's folder outside its
+ * repositories' folders: no repository holds it, so it is no part of the
+ * change. Names at the top of the folder; none for a one-repository change.
+ */
+export function strayFiles(change) {
+  if (!change.repos) return [];
+  let names = [];
+  try {
+    names = readdirSync(change.worktree);
+  } catch {
+    return [];
+  }
+  const repos = new Set(change.repos.map((r) => r.path));
+  return names.filter((n) => !repos.has(n)).sort();
+}
 
 /**
  * Cuts a worktree from the working state at `repo`, untracked files included
  * (see workingState). `origin` is the conversation that asked for it,
  * { kind: "chat" | "dev", id }, or null when the caller didn't say.
  */
-export async function createChange(repo, task, origin = null) {
-  const top = repoTop(repo);
-  if (!top) throw new Error(`${repo} is not a git repository, and the Implementer needs one to work in a copy of it.`);
+const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/**
+ * A worktree of the repository at `top` at `worktree`, on `branch`, cut from
+ * its working state, and one of each submodule checked out in it. → { base, subs }
+ */
+async function cutRepo(top, worktree, branch, id) {
   const base = await workingState(top);
-
-  const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const branch = `orchestrator/${id}`;
-  const worktree = join(WORKTREES, id);
-  mkdirSync(WORKTREES, { recursive: true });
   await git(["worktree", "add", "-q", "-b", branch, worktree, base], top);
-
   const subs = [];
   for (const path of await checkedOutSubmodules(top)) {
     const wt = join(worktree, path);
@@ -210,15 +244,37 @@ export async function createChange(repo, task, origin = null) {
       process.stderr.write(`[orchestrator] submodule ${path} left empty in change ${id}: ${e.message}\n`);
     }
   }
+  return { base, subs };
+}
 
-  const links = (await Promise.all([escapingLinks(worktree), ...subs.map((s) => escapingLinks(s.worktree))])).flat();
-  if (links.length) {
-    await removeWorktree({ repo: top, worktree, branch, subs });
-    throw new Error(`The repository has symlinks that point outside it (${links.slice(0, 3).join(", ")}), so edits could escape the copy. Not running the Implementer here.`);
-  }
+/** Symlinks in any of a change's worktrees that point outside it: none, or the change is removed and refused. */
+async function refuseEscapingLinks(change) {
+  const links = (await Promise.all(parts(change).map((p) => escapingLinks(p.worktree)))).flat();
+  if (!links.length) return;
+  await removeWorktree(change);
+  const what = change.repos ? "A repository in the workspace has" : "The repository has";
+  throw new Error(`${what} symlinks that point outside it (${links.slice(0, 3).join(", ")}), so edits could escape the copy. Not running the Implementer here.`);
+}
 
+const record = (fields) => {
   const now = new Date().toISOString();
-  return save({
+  return save({ ...fields, status: "open", created: now, updated: now, rounds: [], reviews: [] });
+};
+
+export async function createChange(repo, task, origin = null) {
+  const top = repoTop(repo);
+  if (!top) {
+    const repos = workspaceRepos(repo);
+    if (repos) return createMultiChange(realpathSync(repo), repos, task, origin);
+    throw new Error(`${repo} is not a git repository, nor a folder of them, and the Implementer needs one to work in a copy of it.`);
+  }
+  const id = newId();
+  const branch = `orchestrator/${id}`;
+  const worktree = join(WORKTREES, id);
+  mkdirSync(WORKTREES, { recursive: true });
+  const { base, subs } = await cutRepo(top, worktree, branch, id);
+  await refuseEscapingLinks({ repo: top, worktree, branch, base, subs });
+  return record({
     id,
     repo: top,
     // Where the Implementer works, matching where the server was pointed.
@@ -229,12 +285,32 @@ export async function createChange(repo, task, origin = null) {
     subs,
     task,
     origin,
-    status: "open",
-    created: now,
-    updated: now,
-    rounds: [],
-    reviews: [],
   });
+}
+
+/**
+ * A change in a multi-repo workspace `ws` (real path): a folder with a worktree
+ * of each of `repos` under its folder name, each on the branch orchestrator/<id>
+ * in its own repository. `repo` is the workspace; `repos` holds each
+ * repository's part as { path (its folder name), worktree, base, subs }.
+ */
+async function createMultiChange(ws, repos, task, origin) {
+  const id = newId();
+  const branch = `orchestrator/${id}`;
+  const worktree = join(WORKTREES, id);
+  mkdirSync(worktree, { recursive: true });
+  const cut = [];
+  for (const r of repos) {
+    try {
+      cut.push({ path: r.name, worktree: join(worktree, r.name), ...(await cutRepo(r.path, join(worktree, r.name), branch, id)) });
+    } catch (e) {
+      await removeWorktree({ repo: ws, worktree, branch, repos: cut }).catch(() => {});
+      throw new Error(`Couldn't make a copy of ${r.name} for the Implementer: ${e.message}`);
+    }
+  }
+  const fields = { id, repo: ws, workspace: worktree, worktree, branch, repos: cut, task, origin };
+  await refuseEscapingLinks(fields);
+  return record(fields);
 }
 
 /** Commits whatever the Implementer left, so each round is its own step on the branch. */
@@ -300,6 +376,16 @@ export async function diffChange(change, paths = []) {
 }
 
 async function removeWorktree(change) {
+  if (change.repos) {
+    for (const r of change.repos) await removeRepoWorktree({ repo: join(change.repo, r.path), worktree: r.worktree, branch: change.branch, subs: r.subs });
+    rmSync(change.worktree, { recursive: true, force: true });
+    return;
+  }
+  await removeRepoWorktree(change);
+}
+
+/** One repository's worktree of a change, its submodules' and its branch. */
+async function removeRepoWorktree(change) {
   // Submodule worktrees first: git won't remove a worktree with one inside.
   for (const s of change.subs ?? []) {
     const src = join(change.repo, s.path);
@@ -416,7 +502,8 @@ export async function applyChange(id) {
     const own = await git(["diff", "--binary", p.base, "HEAD", "--", ".", ...p.skip], p.worktree);
     if (!own.trim()) continue;
     if (p.prefix && !existsSync(join(p.repo, ".git"))) {
-      throw new Error(`Its edits to ${p.prefix} can't be applied: that submodule isn't checked out in the repository anymore. Nothing was written.`);
+      const gone = p.kind === "repo" ? "that repository isn't in the workspace anymore" : "that submodule isn't checked out in the repository anymore";
+      throw new Error(`Its edits to ${p.prefix} can't be applied: ${gone}. Nothing was written.`);
     }
     try {
       await git(["apply", "--check", "--whitespace=nowarn", "-"], p.repo, own);
@@ -449,11 +536,16 @@ export async function applyChange(id) {
   }
   // The change is in the user's files: say so before the cleanup, which an
   // interrupted process could leave half done (tidyChanges finishes it).
-  // Edits in a submodule are uncommitted in the user's checkout of that repository, to commit there.
-  const inSubmodules = (change.subs ?? [])
-    .map((s) => ({ path: s.path, files: files.map((f) => f.file).filter((f) => f.startsWith(`${s.path}/`)) }))
-    .filter((s) => s.files.length);
-  const done = updateChange(change, { status: "applied", applied: files.map((f) => f.file), merged, knowledgeUpdates, inSubmodules });
+  // Edits in a submodule are uncommitted in the user's checkout of that repository, to commit there;
+  // in a multi-repo workspace, each repository's in the user's checkout of it.
+  const names = files.map((f) => f.file);
+  const subPaths = changeSubmodules(change);
+  const inSub = (f) => subPaths.some((p) => f.startsWith(`${p}/`));
+  const inSubmodules = subPaths.map((path) => ({ path, files: names.filter((f) => f.startsWith(`${path}/`)) })).filter((s) => s.files.length);
+  const inRepos = change.repos
+    ? change.repos.map((r) => ({ path: r.path, files: names.filter((f) => f.startsWith(`${r.path}/`) && !inSub(f)) })).filter((r) => r.files.length)
+    : undefined;
+  const done = updateChange(change, { status: "applied", applied: names, merged, knowledgeUpdates, inSubmodules, ...(inRepos ? { inRepos } : {}) });
   await removeWorktree(change).catch((e) => process.stderr.write(`[orchestrator] worktree of ${change.id} left for later: ${e.message}\n`));
   return done;
 }
@@ -467,6 +559,13 @@ export async function tidyChanges() {
   const finished = new Map();
   for (const c of listAllChanges()) {
     if (c.status === "open" || !c.repo || !c.branch) continue;
+    if (c.repos) {
+      // A multi-repo change: a worktree folder or a branch left in any of its repositories.
+      const branchLeft = async (r) => (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${c.branch}`], join(c.repo, r.path)).catch(() => "")).trim() !== "";
+      const left = existsSync(c.worktree) || (await Promise.all(c.repos.map(branchLeft))).some(Boolean);
+      if (left) await removeWorktree(c).catch(() => {});
+      continue;
+    }
     if (!finished.has(c.repo)) finished.set(c.repo, []);
     finished.get(c.repo).push(c);
   }

@@ -31,6 +31,12 @@ the copy. Earlier versions are left on the host.
    Bob and `BOB_API_KEY` usually are. The key is read this once, when the agent starts; it is not
    read again when dev mode opens (that refresh is the desktop app's only). A reconnect with a
    changed key replaces an idle terminal host there, which keeps one with a session open.
+   When the login shell's profile exports no key, the agent tries zsh's and bash's, whichever is
+   installed and isn't `$SHELL`, as interactive login shells (5 s each), and takes only
+   `BOB_API_KEY` from them: a key kept in `~/.zshrc` on a host whose login shell is bash is found.
+   It prints `__ORCH__ bobKey={ set, shell, from }`: whether there is a key, the login shell's name,
+   and the shell whose profile had it; never the key. With none, its log names the profile to add
+   it to. It sets `ORCHESTRATOR_REMOTE=1`, which the bridge, the terminal host and Bob's panes inherit.
 2. Checks node-pty loads (below).
 3. Serves the bridge (`createApi` with `remote: false`) on `~/.orchestrator/remote/<id>.sock`, mode
    `0600` in a `0700` folder, or in a private `/tmp` folder when that path is too long. The socket's
@@ -72,7 +78,7 @@ page work either way.
 |---|---|
 | Node.js 24 or newer, on the login shell's PATH | Bob Shell (24); the agent and the MCP server start on 22.15, which the probe checks |
 | git | Changes, in worktrees |
-| Bob Shell, with `BOB_API_KEY` exported in the shell profile and the license accepted once | Every role run |
+| Bob Shell, with `BOB_API_KEY` exported in the login shell's profile (`echo $SHELL`: `~/.bashrc` for bash, `~/.zshrc` for zsh; another shell's is a fallback) and the license accepted once | Every role run; without the key Bob waits for a browser sign-in that can't finish there, and each Bob pane says so before it starts |
 | A coding CLI | Dev mode |
 | A C++ compiler, `make`, `python3` (Linux) | Dev mode's terminals, once |
 | `tar` | The copy |

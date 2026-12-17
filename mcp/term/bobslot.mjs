@@ -93,6 +93,13 @@ export class BobSlot {
       "--auto-approve",
       ...boundary(this.spec.edit, rolesUseSkills()),
     ];
+    // On a remote host (mcp/remote/agent.mjs) with no key, Bob waits for a browser sign-in that can't finish there.
+    if (process.env.ORCHESTRATOR_REMOTE && !process.env.BOB_API_KEY) {
+      this.pane.print(
+        `${C.red}BOB_API_KEY isn't set on this host, so Bob asks for a browser sign-in it can't complete here.${C.reset}\n` +
+          `${C.dim}Export it in your login shell's profile on this host (~/.bashrc for bash, ~/.zshrc for zsh), then disconnect, reconnect and reopen dev mode.${C.reset}\n`,
+      );
+    }
     const b = { workspace, startedAt: Date.now(), taskId: resume ?? null, exited: false };
     b.done = this.pane.spawn(bobBin(), args, { cwd: workspace, env: {} }).then(() => {
       b.exited = true;

@@ -71,8 +71,9 @@ run there. The master or the agent ending while connected turns the state to `lo
 `GET /bob-api/remote` answers `target` (as above); `phase`: `idle`, `connecting`, `connected`,
 `lost` or `failed`; `host` as typed or picked; `step` while connecting; `prompt`
 (`{ id, text, kind }`) while ssh waits for an answer; `error` and `detail` (ssh's output); `info`,
-the host's `os`, `arch`, `hostname`, `home`, `node`, `git`, `bob`, `version` and `pty` (whether
-dev mode's terminals can run); and `connectedAt`.
+the host's `os`, `arch`, `hostname`, `home`, `node`, `git`, `bob`, `version`, `pty` (whether
+dev mode's terminals can run) and `bobKey` (`{ set, shell, from }` from the agent, names checked
+against a plain shell-name pattern; null until it reports); and `connectedAt`.
 
 `GET /bob-api/remote/hosts` lists the `Host` aliases in `~/.ssh/config` and the files it
 `Include`s (patterns with `*`, `?` or `!` left out), each with its `HostName`, `User` and `Port`, and
@@ -86,8 +87,10 @@ A typed host is `alias`, `host`, `user@host`, `user@host:port` or `[v6]:port`. O
 - The sidebar's **<>** button, above sign-in, opens the dialog; it is filled with the accent while on
   a host, and amber when the connection is lost.
 - The dialog lists recent and configured hosts, takes a typed one, shows each step and what ssh
-  asks (a question opens it by itself), and once connected the host's system, Node.js, Bob, git and
-  terminals, with **Disconnect**.
+  asks (a question opens it by itself), and once connected the host's system, Node.js, Bob, Bob's
+  key, git and terminals, with **Disconnect**. The **Bob key** line reads Set; Set, from another
+  shell's profile, naming the login shell's profile to add it to; or, in amber, Not set, with the
+  `export` line, the profile it goes in, and to reconnect.
 - The page polls the state every 0.6 s while connecting, every 4 s on a host, else every 30 s and on
   focus, and reloads when the machine it works on changes, so every page reads from the new one.
 - While the host is unreachable, a banner at the top offers **Reconnect**.

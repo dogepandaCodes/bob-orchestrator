@@ -14,10 +14,18 @@ a model with none (Haiku, some Codex and ICA models) gets no flag and no Effort 
 | Own account | Claude Code | `low`, `medium`, `high`, `xhigh`, `max`, with default level `high`; none for Haiku |
 | Own account | Codex | The model's supported levels in Codex's models cache, with its default level |
 | ICA key | Claude Code | The same five; none when the model name contains `haiku` |
-| ICA key | Codex | `low`, `medium`, `high` for `gpt-5`, `gpt-6` and `o<digit>` names; else none |
+| ICA key | Codex | The levels Codex's built-in catalog lists for the model (`codex debug models --bundled`), matched by name without case or a `provider/` prefix, such as `low` to `max` and `ultra` for `gpt-6.2-sol`; no default level is taken from it. A model the catalog doesn't name, or a Codex without the command: `low`, `medium`, `high` for `gpt-5`, `gpt-6` and `o<digit>` names; else none |
 | ICA key | OpenCode | none |
 
-Before a model is chosen, the status route gives the launcher the general ICA set per CLI.
+Before a model is chosen, the status route gives the launcher the general ICA set per CLI; for
+Codex that is every level its listed catalog models take, in Codex's order.
+
+Codex's catalog is read by running the installed Codex once (offline, 5 s limit, levels and ids
+that don't look like ids dropped) and kept until the Codex binary changes, so an update is
+picked up without a restart. A failed read is kept the same way, and the fallback list is used.
+`ultra` is Codex's level for "maximum reasoning with automatic task delegation"; dev mode starts
+Codex with its own sub-agents off (`features.multi_agent=false`), so its delegation part may not
+apply.
 
 ## Default level
 
